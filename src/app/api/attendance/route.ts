@@ -54,7 +54,18 @@ async function getTodayClaimedMembers(db: any, kstDate: string) {
   return Array.from(claimed);
 }
 
-export async function GET() {
+function parseMonthParam(raw: string | null) {
+  const now = new Date(Date.now() + KST_OFFSET_MS);
+  const fallback = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  const m = String(raw || '').trim().match(/^(\d{4})-(\d{2})$/);
+  if (!m) return fallback;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  if (year < 2024 || year > 2100 || month < 1 || month > 12) return fallback;
+  return `${m[1]}-${m[2]}`;
+}
+
+export async function GET(request: NextRequest) {
   try {
     const nowMs = Date.now();
     const info = getKstAttendanceWindow(nowMs);
@@ -63,6 +74,28 @@ export async function GET() {
       return NextResponse.json(
         { success: false, message: '데이터베이스 연결 실패' },
         { status: 500 }
+      );
+    }
+
+    const url = new URL(request.url);
+    if (url.searchParams.get('history') === '1') {
+      const month = parseMonthParam(url.searchParams.get('month'));
+      const docs = await db
+        .collection('gacha_attendance')
+        .find({ date: { $regex: `^${month}-` } }, { projection: { date: 1, member: 1 } })
+        .toArray();
+      const byDate: Record<string, string[]> = {};
+      for (const d of docs as any[]) {
+        const date = String(d.date || '');
+        const member = String(d.member || '');
+        if (!date || !member) continue;
+        if (!byDate[date]) byDate[date] = [];
+        if (!byDate[date].includes(member)) byDate[date].push(member);
+      }
+      for (const k of Object.keys(byDate)) byDate[k].sort((a, b) => a.localeCompare(b, 'ko'));
+      return NextResponse.json(
+        { success: true, month, byDate },
+        { headers: { 'Cache-Control': 'private, no-cache, no-store, must-revalidate' } }
       );
     }
 

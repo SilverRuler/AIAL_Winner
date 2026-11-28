@@ -10,6 +10,9 @@ import {
   AlertCircle,
   Loader2,
   RefreshCw,
+  History,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { MEMBERS } from '@/constants/members';
 import { fireSafeConfetti } from '@/lib/confetti';
@@ -49,6 +52,11 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isClaiming, setIsClaiming] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyMonth, setHistoryMonth] = useState('');
+  const [historyByDate, setHistoryByDate] = useState<Record<string, string[]>>({});
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [selectedHistoryDate, setSelectedHistoryDate] = useState('');
 
   const fetchState = useCallback(async () => {
     setIsLoading(true);
@@ -60,11 +68,30 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
         if (typeof data.serverNow === 'number') {
           setClockOffset(data.serverNow - Date.now());
         }
+        if (data.kstDate) {
+          const month = String(data.kstDate).slice(0, 7);
+          setHistoryMonth((prev) => prev || month);
+          setSelectedHistoryDate((prev) => prev || data.kstDate);
+        }
       }
     } catch {
       // ignore
     } finally {
       setIsLoading(false);
+    }
+  }, []);
+
+  const fetchHistory = useCallback(async (month: string) => {
+    if (!month) return;
+    setHistoryLoading(true);
+    try {
+      const resp = await fetch(`/api/attendance?history=1&month=${month}&_t=${Date.now()}`, { cache: 'no-store' });
+      const data = await resp.json();
+      if (resp.ok && data.success) setHistoryByDate(data.byDate || {});
+    } catch {
+      // ignore
+    } finally {
+      setHistoryLoading(false);
     }
   }, []);
 
@@ -86,12 +113,46 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
     return () => clearInterval(t);
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen || !showHistory || !historyMonth) return;
+    fetchHistory(historyMonth);
+  }, [isOpen, showHistory, historyMonth, fetchHistory]);
+
   const liveInfo = useMemo(() => getLiveKstInfo(tickNow + clockOffset), [tickNow, clockOffset]);
 
   const activeWindow = liveInfo.activeWindow;
   const activeClaimedList = state?.claimedMembers || state?.claimedMorning || [];
   const isSelectedAlreadyClaimed = Boolean(selectedMember && activeClaimedList.includes(selectedMember));
   const canClaim = Boolean(activeWindow && selectedMember && !isSelectedAlreadyClaimed && !isClaiming);
+
+  const calendarCells = useMemo(() => {
+    if (!historyMonth) return [] as Array<{ date: string; day: number } | null>;
+    const [y, m] = historyMonth.split('-').map(Number);
+    const firstDow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const cells: Array<{ date: string; day: number } | null> = [];
+    for (let i = 0; i < firstDow; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) {
+      const date = `${historyMonth}-${String(d).padStart(2, '0')}`;
+      cells.push({ date, day: d });
+    }
+    while (cells.length % 7 !== 0) cells.push(null);
+    return cells;
+  }, [historyMonth]);
+
+  const selectedHistoryMembers = selectedHistoryDate ? historyByDate[selectedHistoryDate] || [] : [];
+
+  const shiftMonth = useCallback((delta: number) => {
+    setHistoryMonth((prev) => {
+      const base = prev || String(state?.kstDate || '').slice(0, 7);
+      if (!base) return prev;
+      const [y, m] = base.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1 + delta, 1));
+      const next = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+      setSelectedHistoryDate('');
+      return next;
+    });
+  }, [state?.kstDate]);
 
   const handleClaim = useCallback(async () => {
     if (!selectedMember) {
@@ -324,6 +385,63 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
               </>
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={() => setShowHistory((v) => !v)}
+            className="w-full py-2.5 rounded-2xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-100 font-black text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <History className="w-4 h-4 text-amber-300" />
+            <span>{showHistory ? '보상 기록 닫기' : '보상 기록 확인'}</span>
+          </button>
+
+          {showHistory && (
+            <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-3">
+              <div className="flex items-center justify-between">
+                <button type="button" onClick={() => shiftMonth(-1)} className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 cursor-pointer"><ChevronLeft className="w-4 h-4" /></button>
+                <div className="text-sm font-black text-white">{historyMonth}</div>
+                <button type="button" onClick={() => shiftMonth(1)} className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 cursor-pointer"><ChevronRight className="w-4 h-4" /></button>
+              </div>
+              <div className="grid grid-cols-7 gap-1 text-[10px] text-slate-500 font-bold text-center">
+                {['일','월','화','수','목','금','토'].map((d) => <div key={d} className="py-1">{d}</div>)}
+              </div>
+              <div className="grid grid-cols-7 gap-1">
+                {calendarCells.map((cell, i) => {
+                  if (!cell) return <div key={`e-${i}`} className="h-10 rounded-lg" />;
+                  const members = historyByDate[cell.date] || [];
+                  const isSelected = selectedHistoryDate === cell.date;
+                  const isToday = state?.kstDate === cell.date;
+                  return (
+                    <button
+                      key={cell.date}
+                      type="button"
+                      onClick={() => setSelectedHistoryDate(cell.date)}
+                      className={`h-10 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer relative ${
+                        isSelected ? 'bg-amber-500/20 border-amber-400 text-amber-100' : 'bg-slate-900 border-slate-800 text-slate-200 hover:border-slate-600'
+                      } ${isToday ? 'ring-1 ring-cyan-400/60' : ''}`}
+                    >
+                      <div>{cell.day}</div>
+                      {members.length > 0 && <div className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-emerald-400" />}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 min-h-[56px]">
+                {historyLoading ? (
+                  <div className="text-[11px] text-slate-400 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />기록 불러오는 중...</div>
+                ) : selectedHistoryDate ? (
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-black text-amber-300">{selectedHistoryDate} 출석 {selectedHistoryMembers.length}명</div>
+                    <div className="text-[11px] text-slate-300 leading-relaxed">
+                      {selectedHistoryMembers.length > 0 ? selectedHistoryMembers.join(', ') : '출석 기록이 없습니다.'}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-slate-400">날짜를 선택하면 출석한 유저를 볼 수 있습니다.</div>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* 오늘 출석 현황 요약 */}
           <div className="pt-2 border-t border-slate-800/80 text-[11px]">

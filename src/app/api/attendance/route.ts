@@ -45,13 +45,18 @@ function getKstAttendanceWindow(nowMs: number): {
 async function getTodayClaimedMembers(db: any, kstDate: string) {
   const docs = await db
     .collection('gacha_attendance')
-    .find({ date: kstDate }, { projection: { member: 1 } })
+    .find({ date: kstDate }, { projection: { member: 1, kstTime: 1, createdAt: 1 } })
     .toArray();
-  const claimed = new Set<string>();
+  const byMember = new Map<string, { member: string; kstTime: string; createdAt: number }>();
   for (const d of docs as any[]) {
-    if (d.member) claimed.add(d.member);
+    if (!d.member) continue;
+    byMember.set(d.member, {
+      member: d.member,
+      kstTime: String(d.kstTime || ''),
+      createdAt: Number(d.createdAt) || 0,
+    });
   }
-  return Array.from(claimed);
+  return Array.from(byMember.values()).sort((a, b) => a.createdAt - b.createdAt || a.member.localeCompare(b.member, 'ko'));
 }
 
 function parseMonthParam(raw: string | null) {
@@ -82,24 +87,27 @@ export async function GET(request: NextRequest) {
       const month = parseMonthParam(url.searchParams.get('month'));
       const docs = await db
         .collection('gacha_attendance')
-        .find({ date: { $regex: `^${month}-` } }, { projection: { date: 1, member: 1 } })
+        .find({ date: { $regex: `^${month}-` } }, { projection: { date: 1, member: 1, kstTime: 1, createdAt: 1 } })
         .toArray();
-      const byDate: Record<string, string[]> = {};
+      const byDate: Record<string, Array<{ member: string; kstTime: string; createdAt: number }>> = {};
       for (const d of docs as any[]) {
         const date = String(d.date || '');
         const member = String(d.member || '');
         if (!date || !member) continue;
         if (!byDate[date]) byDate[date] = [];
-        if (!byDate[date].includes(member)) byDate[date].push(member);
+        if (!byDate[date].some((r) => r.member === member)) {
+          byDate[date].push({ member, kstTime: String(d.kstTime || ''), createdAt: Number(d.createdAt) || 0 });
+        }
       }
-      for (const k of Object.keys(byDate)) byDate[k].sort((a, b) => a.localeCompare(b, 'ko'));
+      for (const k of Object.keys(byDate)) byDate[k].sort((a, b) => a.createdAt - b.createdAt || a.member.localeCompare(b.member, 'ko'));
       return NextResponse.json(
         { success: true, month, byDate },
         { headers: { 'Cache-Control': 'private, no-cache, no-store, must-revalidate' } }
       );
     }
 
-    const claimedMembers = await getTodayClaimedMembers(db, info.kstDate);
+    const claimedRecords = await getTodayClaimedMembers(db, info.kstDate);
+    const claimedMembers = claimedRecords.map((r) => r.member);
 
     return NextResponse.json(
       {
@@ -112,6 +120,7 @@ export async function GET(request: NextRequest) {
         nextWindowLabel: info.nextWindowLabel,
         rewardTickets: ATTENDANCE_REWARD_TICKETS,
         claimedMembers,
+        claimedRecords,
         claimedMorning: claimedMembers,
         claimedAfternoon: [],
       },
@@ -210,7 +219,8 @@ export async function POST(request: NextRequest) {
       createdAt: nowMs,
     });
 
-    const claimedMembers = await getTodayClaimedMembers(db, info.kstDate);
+    const claimedRecords = await getTodayClaimedMembers(db, info.kstDate);
+    const claimedMembers = claimedRecords.map((r) => r.member);
 
     return NextResponse.json({
       success: true,
@@ -221,6 +231,7 @@ export async function POST(request: NextRequest) {
       slot: 'daily',
       slotLabel: info.activeWindowLabel,
       claimedMembers,
+      claimedRecords,
       claimedMorning: claimedMembers,
       claimedAfternoon: [],
     });

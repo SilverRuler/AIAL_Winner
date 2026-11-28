@@ -22,6 +22,7 @@ interface AttendanceModalProps {
   onClose: () => void;
 }
 
+interface AttendanceRecord { member: string; kstTime: string; createdAt: number; }
 interface AttendanceState {
   serverNow: number;
   kstDate: string;
@@ -31,6 +32,7 @@ interface AttendanceState {
   nextWindowLabel: string;
   rewardTickets: number;
   claimedMembers: string[];
+  claimedRecords?: AttendanceRecord[];
   claimedMorning?: string[];
   claimedAfternoon?: string[];
 }
@@ -54,7 +56,7 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [historyMonth, setHistoryMonth] = useState('');
-  const [historyByDate, setHistoryByDate] = useState<Record<string, string[]>>({});
+  const [historyByDate, setHistoryByDate] = useState<Record<string, Array<{ member: string; kstTime: string; createdAt: number }>>>({});
   const [historyLoading, setHistoryLoading] = useState(false);
   const [selectedHistoryDate, setSelectedHistoryDate] = useState('');
 
@@ -140,7 +142,8 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
     return cells;
   }, [historyMonth]);
 
-  const selectedHistoryMembers = selectedHistoryDate ? historyByDate[selectedHistoryDate] || [] : [];
+  const selectedHistoryRecords = selectedHistoryDate ? historyByDate[selectedHistoryDate] || [] : [];
+  const selectedHistoryMembers = selectedHistoryRecords.map((r) => typeof r === 'string' ? r : r.member);
 
   const shiftMonth = useCallback((delta: number) => {
     setHistoryMonth((prev) => {
@@ -178,6 +181,7 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
             ? {
                 ...prev,
                 claimedMembers: data.claimedMembers || data.claimedMorning || prev.claimedMembers,
+                claimedRecords: data.claimedRecords || prev.claimedRecords,
                 claimedMorning: data.claimedMorning || data.claimedMembers || prev.claimedMorning,
                 claimedAfternoon: data.claimedAfternoon || [],
               }
@@ -431,9 +435,12 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
                   <div className="text-[11px] text-slate-400 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />기록 불러오는 중...</div>
                 ) : selectedHistoryDate ? (
                   <div className="space-y-1">
-                    <div className="text-[11px] font-black text-amber-300">{selectedHistoryDate} 출석 {selectedHistoryMembers.length}명</div>
-                    <div className="text-[11px] text-slate-300 leading-relaxed">
-                      {selectedHistoryMembers.length > 0 ? selectedHistoryMembers.join(', ') : '출석 기록이 없습니다.'}
+                    <div className="text-[11px] font-black text-amber-300">{selectedHistoryDate} 출석 {selectedHistoryRecords.length}명</div>
+                    <div className="text-[11px] text-slate-300 leading-relaxed space-y-0.5">
+                      {selectedHistoryRecords.length > 0 ? selectedHistoryRecords.map((r) => {
+                        const rec = typeof r === 'string' ? { member: r, kstTime: '' } : r;
+                        return <div key={rec.member} className="flex justify-between gap-2"><span>{rec.member}</span><span className="text-slate-400 font-mono">{rec.kstTime ? rec.kstTime.slice(0,8) : '시간 미기록'}</span></div>;
+                      }) : '출석 기록이 없습니다.'}
                     </div>
                   </div>
                 ) : (
@@ -444,13 +451,21 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
           )}
 
           {/* 오늘 출석 현황 요약 */}
-          <div className="pt-2 border-t border-slate-800/80 text-[11px]">
+          <div className="pt-2 border-t border-slate-800/80 text-[11px] space-y-1.5">
             <div className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between">
               <div className="text-slate-400 font-bold">오늘 00:00~23:59 출석</div>
-              <div className="text-amber-300 font-mono font-black">
-                {activeClaimedList.length}명 수령
-              </div>
+              <div className="text-amber-300 font-mono font-black">{activeClaimedList.length}명 수령</div>
             </div>
+            {(state?.claimedRecords || []).length > 0 && (
+              <div className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-0.5">
+                {(state?.claimedRecords || []).map((r) => (
+                  <div key={r.member} className="flex justify-between gap-2 text-slate-300">
+                    <span>{r.member}</span>
+                    <span className="text-slate-400 font-mono">{r.kstTime ? r.kstTime.slice(0,8) : '시간 미기록'}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

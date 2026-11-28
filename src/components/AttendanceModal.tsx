@@ -23,12 +23,13 @@ interface AttendanceState {
   serverNow: number;
   kstDate: string;
   kstTime: string;
-  activeWindow: 'morning' | 'afternoon' | null;
+  activeWindow: 'daily' | null;
   activeWindowLabel: string | null;
   nextWindowLabel: string;
   rewardTickets: number;
-  claimedMorning: string[];
-  claimedAfternoon: string[];
+  claimedMembers: string[];
+  claimedMorning?: string[];
+  claimedAfternoon?: string[];
 }
 
 function getLiveKstInfo(nowMs: number) {
@@ -37,16 +38,7 @@ function getLiveKstInfo(nowMs: number) {
   const mi = kst.getUTCMinutes();
   const ss = kst.getUTCSeconds();
   const timeStr = `${String(hh).padStart(2, '0')}:${String(mi).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
-  let activeWindow: 'morning' | 'afternoon' | null = null;
-  let activeWindowLabel: string | null = null;
-  if ((hh >= 8 && hh < 10) || (hh === 10 && mi === 0)) {
-    activeWindow = 'morning';
-    activeWindowLabel = '오전 출석 (08:00~10:00)';
-  } else if ((hh >= 18 && hh < 20) || (hh === 20 && mi === 0)) {
-    activeWindow = 'afternoon';
-    activeWindowLabel = '저녁 출석 (18:00~20:00)';
-  }
-  return { timeStr, activeWindow, activeWindowLabel };
+  return { timeStr, activeWindow: 'daily' as const, activeWindowLabel: '일일 출석 (00:00~23:59)' };
 }
 
 export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClose }) => {
@@ -97,15 +89,8 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
   const liveInfo = useMemo(() => getLiveKstInfo(tickNow + clockOffset), [tickNow, clockOffset]);
 
   const activeWindow = liveInfo.activeWindow;
-  const activeClaimedList =
-    activeWindow === 'morning'
-      ? state?.claimedMorning || []
-      : activeWindow === 'afternoon'
-      ? state?.claimedAfternoon || []
-      : [];
-  const isSelectedAlreadyClaimed = Boolean(
-    selectedMember && activeWindow && activeClaimedList.includes(selectedMember)
-  );
+  const activeClaimedList = state?.claimedMembers || state?.claimedMorning || [];
+  const isSelectedAlreadyClaimed = Boolean(selectedMember && activeClaimedList.includes(selectedMember));
   const canClaim = Boolean(activeWindow && selectedMember && !isSelectedAlreadyClaimed && !isClaiming);
 
   const handleClaim = useCallback(async () => {
@@ -131,8 +116,9 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
           prev
             ? {
                 ...prev,
-                claimedMorning: data.claimedMorning || prev.claimedMorning,
-                claimedAfternoon: data.claimedAfternoon || prev.claimedAfternoon,
+                claimedMembers: data.claimedMembers || data.claimedMorning || prev.claimedMembers,
+                claimedMorning: data.claimedMorning || data.claimedMembers || prev.claimedMorning,
+                claimedAfternoon: data.claimedAfternoon || [],
               }
             : prev
         );
@@ -195,9 +181,9 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
               <CalendarCheck className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg font-black text-white">타임 출석보상</h2>
+              <h2 className="text-base sm:text-lg font-black text-white">일일 출석보상</h2>
               <p className="text-[11px] text-slate-400">
-                매일 08:00~10:00 · 18:00~20:00 접속 시 뽑기권 +3장!
+                매일 00:00~23:59 접속 시 뽑기권 +3장! (하루 1회)
               </p>
             </div>
           </div>
@@ -242,39 +228,24 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
               <span className="text-sm font-mono font-black text-white">{liveInfo.timeStr}</span>
             </div>
 
-            {activeWindow ? (
-              <div className="text-xs font-black text-emerald-300 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                <span>
-                  {liveInfo.activeWindowLabel} 진행 중! 닉네임 선택 후 뽑기권 +3장을 받으세요.
-                </span>
-              </div>
-            ) : (
-              <div className="text-[11px] text-slate-400 leading-relaxed">
-                현재는 출석보상 시간이 아닙니다.
-                <br />
-                <strong className="text-amber-300">오전 08:00~10:00</strong> 또는{' '}
-                <strong className="text-amber-300">저녁 18:00~20:00</strong> 사이에 다시 접속해주세요!
-              </div>
-            )}
+            <div className="text-xs font-black text-emerald-300 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+              <span>
+                {liveInfo.activeWindowLabel} 진행 중! 닉네임 선택 후 뽑기권 +3장을 받으세요.
+              </span>
+            </div>
           </div>
 
           {/* 12인 유저 닉 선택 */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-black text-white">1. 보상을 받을 유저 닉네임 선택</span>
-              <span className="text-[10px] text-slate-400">타임당 1회 수령</span>
+              <span className="text-[10px] text-slate-400">하루 1회 수령</span>
             </div>
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
               {MEMBERS.map((m) => {
                 const isSelected = selectedMember === m.name;
-                const claimedMorning = state?.claimedMorning?.includes(m.name);
-                const claimedAfternoon = state?.claimedAfternoon?.includes(m.name);
-                const claimedActive = activeWindow
-                  ? activeWindow === 'morning'
-                    ? claimedMorning
-                    : claimedAfternoon
-                  : false;
+                const claimed = activeClaimedList.includes(m.name);
 
                 return (
                   <button
@@ -287,7 +258,7 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
                     className={`p-2 rounded-xl border text-center transition-all cursor-pointer relative ${
                       isSelected
                         ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-md scale-[1.02]'
-                        : claimedActive
+                        : claimed
                         ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
                         : `${m.avatarBg} ${m.borderColor} hover:border-slate-500`
                     }`}
@@ -298,11 +269,7 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
                         isSelected ? 'text-slate-900' : 'text-slate-400'
                       }`}
                     >
-                      {claimedActive
-                        ? '✅ 수령완료'
-                        : claimedMorning || claimedAfternoon
-                        ? `${claimedMorning ? '오전✓' : ''}${claimedMorning && claimedAfternoon ? ' ' : ''}${claimedAfternoon ? '저녁✓' : ''}`
-                        : '선택'}
+                      {claimed ? '✅ 수령완료' : '선택'}
                     </div>
                   </button>
                 );
@@ -340,11 +307,6 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>지급 중...</span>
               </>
-            ) : !activeWindow ? (
-              <>
-                <Clock className="w-4 h-4" />
-                <span>출석 시간(08:00~10:00 · 18:00~20:00) 대기 중</span>
-              </>
             ) : !selectedMember ? (
               <>
                 <Ticket className="w-4 h-4" />
@@ -353,7 +315,7 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
             ) : isSelectedAlreadyClaimed ? (
               <>
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{selectedMember}님 이미 이번 타임 수령 완료</span>
+                <span>{selectedMember}님 이미 오늘 출석 완료</span>
               </>
             ) : (
               <>
@@ -364,17 +326,11 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
           </button>
 
           {/* 오늘 출석 현황 요약 */}
-          <div className="pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-2 text-[11px]">
-            <div className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800">
-              <div className="text-slate-400 font-bold">오전 08:00~10:00</div>
-              <div className="text-amber-300 font-mono font-black mt-0.5">
-                {state?.claimedMorning?.length ?? 0}명 수령
-              </div>
-            </div>
-            <div className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800">
-              <div className="text-slate-400 font-bold">저녁 18:00~20:00</div>
-              <div className="text-cyan-300 font-mono font-black mt-0.5">
-                {state?.claimedAfternoon?.length ?? 0}명 수령
+          <div className="pt-2 border-t border-slate-800/80 text-[11px]">
+            <div className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between">
+              <div className="text-slate-400 font-bold">오늘 00:00~23:59 출석</div>
+              <div className="text-amber-300 font-mono font-black">
+                {activeClaimedList.length}명 수령
               </div>
             </div>
           </div>

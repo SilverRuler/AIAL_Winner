@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 const ATTENDANCE_REWARD_TICKETS = 3;
 const KST_OFFSET_MS = 9 * 3600 * 1000;
 
-type AttendanceSlotKey = 'morning' | 'afternoon';
+type AttendanceSlotKey = 'daily';
 
 function getKstAttendanceWindow(nowMs: number): {
   kstDate: string;
@@ -31,50 +31,27 @@ function getKstAttendanceWindow(nowMs: number): {
   const kstDate = `${yyyy}-${mm}-${dd}`;
   const kstTime = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}`;
 
-  let activeWindow: AttendanceSlotKey | null = null;
-  let activeWindowLabel: string | null = null;
-
-  // 오전 08:00~10:00 (08:00:00 ~ 10:00:59 KST)
-  if ((hour >= 8 && hour < 10) || (hour === 10 && minute === 0)) {
-    activeWindow = 'morning';
-    activeWindowLabel = '오전 출석 (08:00~10:00)';
-  }
-  // 저녁 18:00~20:00 (18:00:00 ~ 20:00:59 KST)
-  else if ((hour >= 18 && hour < 20) || (hour === 20 && minute === 0)) {
-    activeWindow = 'afternoon';
-    activeWindowLabel = '저녁 출석 (18:00~20:00)';
-  }
-
-  let nextWindowLabel = '내일 오전 08:00~10:00';
-  if (hour < 8) {
-    nextWindowLabel = '오늘 오전 08:00~10:00';
-  } else if (hour < 18) {
-    nextWindowLabel = '오늘 저녁 18:00~20:00';
-  }
-
   return {
     kstDate,
     kstTime,
     hour,
     minute,
-    activeWindow,
-    activeWindowLabel,
-    nextWindowLabel,
+    activeWindow: 'daily',
+    activeWindowLabel: '일일 출석 (00:00~23:59)',
+    nextWindowLabel: '내일 00:00~23:59',
   };
 }
 
-async function getTodayClaimedMap(db: any, kstDate: string) {
+async function getTodayClaimedMembers(db: any, kstDate: string) {
   const docs = await db
     .collection('gacha_attendance')
-    .find({ date: kstDate }, { projection: { member: 1, slot: 1 } })
+    .find({ date: kstDate }, { projection: { member: 1 } })
     .toArray();
-  const claimedMorning: string[] = [];
-  const claimedAfternoon: string[] = [];
+  const claimed = new Set<string>();
   for (const d of docs as any[]) {
-    if (d.slot === 'morning' && d.member) claimedMorning.push(d.member);
-    if (d.slot === 'afternoon' && d.member) claimedAfternoon.push(d.member);
+    if (d.member) claimed.add(d.member);
   }
-  return { claimedMorning, claimedAfternoon };
+  return Array.from(claimed);
 }
 
 export async function GET() {
@@ -89,7 +66,7 @@ export async function GET() {
       );
     }
 
-    const { claimedMorning, claimedAfternoon } = await getTodayClaimedMap(db, info.kstDate);
+    const claimedMembers = await getTodayClaimedMembers(db, info.kstDate);
 
     return NextResponse.json(
       {
@@ -101,8 +78,9 @@ export async function GET() {
         activeWindowLabel: info.activeWindowLabel,
         nextWindowLabel: info.nextWindowLabel,
         rewardTickets: ATTENDANCE_REWARD_TICKETS,
-        claimedMorning,
-        claimedAfternoon,
+        claimedMembers,
+        claimedMorning: claimedMembers,
+        claimedAfternoon: [],
       },
       {
         headers: {
@@ -138,7 +116,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          message: `출석보상은 매일 오전 08:00~10:00, 저녁 18:00~20:00 (KST)에만 받을 수 있습니다. (현재 ${info.kstTime})`,
+          message: `출석보상은 매일 00:00~23:59 (KST)에 받을 수 있습니다. (현재 ${info.kstTime})`,
           serverNow: nowMs,
           kstTime: info.kstTime,
           activeWindow: null,
@@ -155,7 +133,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const docId = `att_${info.kstDate}_${info.activeWindow}_${member}`;
+    const docId = `att_${info.kstDate}_daily_${member}`;
     const rawIp = getClientIp(request);
     const clientIp = normalizeIp(rawIp) || rawIp || '';
 
@@ -164,7 +142,7 @@ export async function POST(request: NextRequest) {
         _id: docId as any,
         id: docId,
         date: info.kstDate,
-        slot: info.activeWindow,
+        slot: 'daily',
         member,
         ticketsGranted: ATTENDANCE_REWARD_TICKETS,
         ip: clientIp,
@@ -176,7 +154,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           {
             success: false,
-            message: `${member}님은 이미 ${info.activeWindowLabel} 출석보상을 받으셨습니다!`,
+            message: `${member}님은 오늘 이미 출석보상을 받으셨습니다!`,
           },
           { status: 409 }
         );
@@ -188,10 +166,10 @@ export async function POST(request: NextRequest) {
     await recordGachaLog(db, {
       type: 'attendance',
       member,
-      message: `📅 [출석보상] ${member}님이 ${info.activeWindowLabel} 출석으로 뽑기권 +${ATTENDANCE_REWARD_TICKETS}장을 받았습니다! (보유 ${newTickets}장)`,
+      message: `📅 [출석보상] ${member}님이 일일 출석으로 뽑기권 +${ATTENDANCE_REWARD_TICKETS}장을 받았습니다! (보유 ${newTickets}장)`,
       meta: {
         date: info.kstDate,
-        slot: info.activeWindow,
+        slot: 'daily',
         ticketsGranted: ATTENDANCE_REWARD_TICKETS,
         newTickets,
         ip: clientIp,
@@ -199,7 +177,7 @@ export async function POST(request: NextRequest) {
       createdAt: nowMs,
     });
 
-    const { claimedMorning, claimedAfternoon } = await getTodayClaimedMap(db, info.kstDate);
+    const claimedMembers = await getTodayClaimedMembers(db, info.kstDate);
 
     return NextResponse.json({
       success: true,
@@ -207,10 +185,11 @@ export async function POST(request: NextRequest) {
       member,
       ticketsGranted: ATTENDANCE_REWARD_TICKETS,
       newTickets,
-      slot: info.activeWindow,
+      slot: 'daily',
       slotLabel: info.activeWindowLabel,
-      claimedMorning,
-      claimedAfternoon,
+      claimedMembers,
+      claimedMorning: claimedMembers,
+      claimedAfternoon: [],
     });
   } catch (error: any) {
     console.error('Failed to claim attendance reward:', error);

@@ -37,7 +37,8 @@ export type GachaLogType =
   | 'admin_clear_all'
   | 'exchange'
   | 'exchange_sol'
-  | 'attendance';
+  | 'attendance'
+  | 'capsule';
 
 export interface GachaLogInput {
   type: GachaLogType;

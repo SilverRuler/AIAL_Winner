@@ -744,7 +744,11 @@ export default function Home() {
     const isTieBreaker = tiedCandidates.length > 1;
 
     const sortMealsDesc = (arr: MealEntry[]) =>
-      [...arr].sort((a, b) => getMealTimestamp(b) - getMealTimestamp(a));
+      [...arr].sort((a, b) => {
+        const scoreDiff = (b.score ?? -1) - (a.score ?? -1);
+        if (scoreDiff !== 0) return scoreDiff;
+        return getMealTimestamp(b) - getMealTimestamp(a);
+      });
 
     const totalSubmissions = top.allMeals.length;
     const winRate = totalSubmissions > 0 ? Math.round((topWinCount / totalSubmissions) * 100) : 0;

@@ -16,7 +16,8 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
   const [open261125, setOpen261125] = useState(false);
   const [open261126, setOpen261126] = useState(false);
   const [open261127, setOpen261127] = useState(false);
-  const [open261128, setOpen261128] = useState(true);
+  const [open261128, setOpen261128] = useState(false);
+  const [open261129, setOpen261129] = useState(true);
 
   if (!isOpen) return null;
 
@@ -480,6 +481,61 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
                   <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                   <span>
                     <strong className="text-white">본인 게시글 수정·삭제 지원:</strong> 이제 관리자 로그인 없이도 본인이 작성한 기기(쿠키·IP·브라우저 인증)에서 <strong className="text-emerald-200">내 글</strong>의 메뉴명·코멘트를 직접 수정하거나 삭제할 수 있습니다.
+                  </span>
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* 261129 공지 카드 (BEST WINNER 점수순 정렬 · 출석보상 1일 1회 개편 · 캡슐토이 신규) */}
+          <div className="bg-slate-950/90 rounded-xl border border-rose-500/50 overflow-hidden transition-all">
+            <button
+              type="button"
+              onClick={() => setOpen261129(!open261129)}
+              className="w-full p-4 flex items-center justify-between gap-2 text-left hover:bg-slate-900/60 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center space-x-2.5 min-w-0">
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 shrink-0">
+                  📌 261129 공지
+                </span>
+                <span className="text-xs sm:text-sm font-bold text-white truncate">
+                  BEST WINNER 점수순 정렬 · 출석보상 1일 1회 개편 · 캡슐토이 신규 뽑기
+                </span>
+              </div>
+              <div className="flex items-center space-x-2 shrink-0">
+                <span className="text-[11px] text-slate-400 hidden xs:inline">2026-11-29</span>
+                {open261129 ? (
+                  <ChevronUp className="w-4 h-4 text-rose-400 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                )}
+              </div>
+            </button>
+
+            {open261129 && (
+              <div className="px-4 pb-4 pt-1 space-y-2.5 border-t border-slate-800/80 text-slate-200 leading-relaxed font-medium">
+                <p className="text-sm sm:text-base font-bold text-white flex items-start gap-2 pt-2">
+                  <Award className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <span>
+                    <strong className="text-amber-300">BEST WINNER 출품작 정렬 개선:</strong> 명예의 전당에서 보여지는 출품작들이 이제 등록 시간순이 아닌 <strong className="text-white">맛 평가 점수 내림차순</strong>으로 정렬되어, 가장 높은 점수를 받은 한 끼부터 바로 확인할 수 있습니다.
+                  </span>
+                </p>
+                <p className="text-slate-200 text-xs sm:text-sm flex items-start gap-2">
+                  <CalendarCheck className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                  <span>
+                    <strong className="text-cyan-300">[출석보상]</strong> 시간이 <strong className="text-white">매일 00:00~23:59 (KST) 하루 1회</strong>로 단순 개편되었습니다. 보상은 그대로 <strong className="text-white">뽑기권 +3장</strong>이며, 출석 기록 확인 달력에서 <strong className="text-emerald-200">수령 시각</strong>까지 함께 표시됩니다.
+                  </span>
+                </p>
+                <p className="text-slate-300 text-xs sm:text-sm flex items-start gap-2">
+                  <Info className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <span>
+                    <strong className="text-white">동접 현황 공개:</strong> 실시간 접속자 수를 이제 관리자가 아니어도 누구나 상단 <strong>[동접]</strong> 버튼으로 확인할 수 있습니다.
+                  </span>
+                </p>
+                <p className="text-fuchsia-300 text-xs sm:text-sm flex items-start gap-2">
+                  <Dices className="w-4 h-4 text-fuchsia-400 shrink-0 mt-0.5" />
+                  <span>
+                    <strong className="text-white">[뽑기] 캡슐토이(#15) 신규 오픈!</strong> 크레인 없이 레버만 돌려 뽑는 확률형 캡슐뽑기가 추가되었습니다. 포켓몬 밀판(#14)도 정상 복구되었고, UFO 크레인 조작감도 더 현실감 있게 다듬었습니다 — 자세한 내용은 뽑기 페이지의 <strong>[UFO 공지]</strong>에서 확인하세요!
                   </span>
                 </p>
               </div>

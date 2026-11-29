@@ -6,12 +6,8 @@ import { getClientIp, normalizeIp } from '@/lib/ip';
 import { isAdminAuthorized } from '@/lib/gachaServer';
 
 function getTelegramConfig() {
-  const token =
-    process.env.TELEGRAM_BOT_TOKEN ||
-    Buffer.from('REDACTED_TOKEN==', 'base64').toString('utf-8');
-  const chatId =
-    process.env.TELEGRAM_CHAT_ID ||
-    Buffer.from('REDACTED_CHATID==', 'base64').toString('utf-8');
+  const token = process.env.TELEGRAM_BOT_TOKEN || '';
+  const chatId = process.env.TELEGRAM_CHAT_ID || '';
   return { token, chatId };
 }
 

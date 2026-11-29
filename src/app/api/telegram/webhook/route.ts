@@ -28,7 +28,7 @@ import { getWinSiteMode, switchWinSiteMode } from '@/lib/siteMode';
 
 export const dynamic = 'force-dynamic';
 
-const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || 'REDACTED_SECRET';
+const WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
 
 function buildWebhookReply(
   chatId: string | number,

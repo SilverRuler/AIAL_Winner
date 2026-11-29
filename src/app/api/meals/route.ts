@@ -254,7 +254,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // oci2 이미지 스토리지 연동 (/root/winner_aial/YYYY-MM-DD/) — 사진 미첨부(MDM) 시 /mdm.jpg 기본 적용
+    // oci2 이미지 스토리지 연동 (/root/AIAL_Winner/related/meal-battle/winner_aial/YYYY-MM-DD/) — 사진 미첨부(MDM) 시 /mdm.jpg 기본 적용
     let finalImageUrl = noPhotoMode ? '/mdm.jpg' : rawImageUrl;
     if (!noPhotoMode && rawImageUrl.startsWith('data:image/')) {
       try {

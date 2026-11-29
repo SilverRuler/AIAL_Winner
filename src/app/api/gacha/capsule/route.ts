@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { GachaWinRecord } from '@/types/gacha';
 import { getMachineDocId, getMachineLabel, isCapsuleSlot, normalizeMachineIndex } from '@/constants/gacha';
-import { getAllMemberTicketBalances, getTelegramConfig, recordGachaLog } from '@/lib/gachaServer';
+import { getAllMemberTicketBalances, getGachaMachineOps, getTelegramConfig, recordGachaLog } from '@/lib/gachaServer';
 
 // 캡슐토이(#15) 전용 뽑기권 소모량별 당첨 확률
 const CAPSULE_WIN_RATES: Record<number, number> = { 1: 10, 2: 15, 3: 20 };
@@ -36,6 +36,14 @@ export async function POST(request: NextRequest) {
 
     const now = Date.now();
     const machineLabel = getMachineLabel(machineIndex);
+
+    const machineOps = await getGachaMachineOps(db);
+    if (machineOps.suspended || (machineOps.suspendedMachines || []).includes(machineIndex)) {
+      return NextResponse.json(
+        { success: false, suspended: true, message: '현재 캡슐토이 뽑기판이 운영 중단(점검중) 상태입니다.' },
+        { status: 503 }
+      );
+    }
 
     // 뽑기권 원자적 차감 (보유 수량 초과 요청 원천 차단)
     const ticketRes = await db.collection('gacha_tickets').findOneAndUpdate(

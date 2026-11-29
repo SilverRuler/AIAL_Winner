@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   X,
   Coins,
@@ -22,6 +22,8 @@ import {
   Gift,
   ArrowRight,
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   Trophy,
   ZoomIn,
   RotateCcw,
@@ -149,6 +151,40 @@ export const RewardModal: React.FC<RewardModalProps> = ({
   const [memberTotalSolMap, setMemberTotalSolMap] = useState<Record<string, number>>({});
   const [memberUsedSolMap, setMemberUsedSolMap] = useState<Record<string, number>>({});
   const [memberAvailableSolMap, setMemberAvailableSolMap] = useState<Record<string, number>>({});
+  // 멤버별 "뽑기권 교환"으로 차감된 SOL 맵 (기신청과 구분 표기용)
+  const [memberExchangedSolMap, setMemberExchangedSolMap] = useState<Record<string, number>>({});
+
+  // 멤버 탭 필터가 가로로 넘칠 때의 스크롤 상태 (좌/우 버튼 표시 여부, 마우스 휠 가로 스크롤 지원)
+  const memberTabScrollRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollMemberTabLeft, setCanScrollMemberTabLeft] = useState<boolean>(false);
+  const [canScrollMemberTabRight, setCanScrollMemberTabRight] = useState<boolean>(false);
+
+  const updateMemberTabScrollState = useCallback(() => {
+    const el = memberTabScrollRef.current;
+    if (!el) return;
+    setCanScrollMemberTabLeft(el.scrollLeft > 4);
+    setCanScrollMemberTabRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  const scrollMemberTabBy = useCallback((delta: number) => {
+    memberTabScrollRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+  }, []);
+
+  // 세로 휠 입력을 가로 스크롤로 변환 (트랙패드/가로휠 없는 일반 마우스 지원)
+  const handleMemberTabWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
+    const el = memberTabScrollRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    }
+  }, []);
+
+  useEffect(() => {
+    updateMemberTabScrollState();
+    window.addEventListener('resize', updateMemberTabScrollState);
+    return () => window.removeEventListener('resize', updateMemberTabScrollState);
+  }, [updateMemberTabScrollState, rewards, isOpen]);
 
   const roundSol = (n: number) => Math.round(n * 10000) / 10000;
 
@@ -169,6 +205,18 @@ export const RewardModal: React.FC<RewardModalProps> = ({
     }
     return Math.max(0, roundSol(gachaTotalSol - gachaUsedSol));
   }, [isGacha, selectedMember, memberAvailableSolMap, gachaTotalSol, gachaUsedSol]);
+
+  // 현재 선택된 멤버가 "뽑기권 교환"으로 차감한 SOL (기신청과 별도 표기용)
+  const gachaExchangedSol = useMemo(() => {
+    if (!isGacha || selectedMember === 'all') return 0;
+    return memberExchangedSolMap[selectedMember] || 0;
+  }, [isGacha, selectedMember, memberExchangedSolMap]);
+
+  // 현재 선택된 멤버가 "리워드 신청"으로 실제 접수한 SOL (기신청 중 교환분을 뺀 순수 신청분)
+  const gachaAppliedSol = useMemo(() => {
+    if (!isGacha || selectedMember === 'all') return 0;
+    return Math.max(0, roundSol(gachaUsedSol - gachaExchangedSol));
+  }, [isGacha, selectedMember, gachaUsedSol, gachaExchangedSol]);
 
   const parsedRequestedSol = useMemo(() => {
     const n = parseFloat(requestedSolInput);
@@ -220,8 +268,8 @@ export const RewardModal: React.FC<RewardModalProps> = ({
     return opts;
   }, [maxClaimableWins, minUnit]);
 
-  // 리워드 신청 가능 여부 (뽑기: SOL 잔고 > 0, 식사: 5WIN 이상)
-  const canApplyReward = isGacha ? gachaAvailableSol > 0 : availableWins >= minUnit;
+  // 리워드 신청 가능 여부 (뽑기: SOL 잔고 0.01 이상, 식사: 5WIN 이상)
+  const canApplyReward = isGacha ? gachaAvailableSol >= 0.01 : availableWins >= minUnit;
 
   // 승수 / SOL 잔고 변경 시 기본 입력값 동기화
   useEffect(() => {
@@ -411,6 +459,9 @@ export const RewardModal: React.FC<RewardModalProps> = ({
         }
         if (data.memberAvailableSol) {
           setMemberAvailableSolMap(data.memberAvailableSol);
+        }
+        if (data.memberExchangedSol) {
+          setMemberExchangedSolMap(data.memberExchangedSol);
         }
         if (data.memberUsedWins) {
           setMemberUsedWins(data.memberUsedWins);
@@ -914,8 +965,34 @@ export const RewardModal: React.FC<RewardModalProps> = ({
           </button>
         </div>
 
-        {/* 멤버 탭 필터 */}
-        <div className="px-4 py-3 bg-slate-950/80 border-b border-slate-800 shrink-0 overflow-x-auto no-scrollbar">
+        {/* 멤버 탭 필터 (칩이 많아 가로로 넘칠 때도 마우스 휠/드래그/버튼으로 스크롤 가능) */}
+        <div className="relative bg-slate-950/80 border-b border-slate-800 shrink-0">
+          {canScrollMemberTabLeft && (
+            <button
+              type="button"
+              onClick={() => scrollMemberTabBy(-160)}
+              className="absolute left-0 top-0 bottom-0 z-10 w-7 flex items-center justify-center bg-gradient-to-r from-slate-950 via-slate-950/90 to-transparent text-slate-300 hover:text-white cursor-pointer"
+              title="왼쪽으로 스크롤"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          )}
+          {canScrollMemberTabRight && (
+            <button
+              type="button"
+              onClick={() => scrollMemberTabBy(160)}
+              className="absolute right-0 top-0 bottom-0 z-10 w-7 flex items-center justify-center bg-gradient-to-l from-slate-950 via-slate-950/90 to-transparent text-slate-300 hover:text-white cursor-pointer"
+              title="오른쪽으로 스크롤"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          )}
+          <div
+            ref={memberTabScrollRef}
+            onWheel={handleMemberTabWheel}
+            onScroll={updateMemberTabScrollState}
+            className="px-4 py-3 overflow-x-auto no-scrollbar"
+          >
           <div className="flex items-center gap-1.5 min-w-max">
             <button
               type="button"
@@ -967,6 +1044,7 @@ export const RewardModal: React.FC<RewardModalProps> = ({
               );
             })}
           </div>
+          </div>
         </div>
 
         {/* 1. 인트로 화면 (5WIN 미만 안내 or 5WIN 이상 신청 가능 안내) */}
@@ -1014,8 +1092,13 @@ export const RewardModal: React.FC<RewardModalProps> = ({
                         UFO 뽑기 리워드는 상자별 획득한 SOL(상품별 0.003 ~ 0.01 SOL) 중{' '}
                         <strong className="text-purple-300 font-bold">원하는 SOL 수량을 직접 입력</strong>해 신청하실 수 있습니다.
                         현재 {selectedMember}님의 누적 획득액은 <strong className="text-amber-400 font-mono">{gachaTotalSol} SOL</strong>이며,
-                        {gachaUsedSol > 0 && (
-                          <span className="text-slate-300"> (기존에 {gachaUsedSol} SOL 신청 완료) </span>
+                        {(gachaAppliedSol > 0 || gachaExchangedSol > 0) && (
+                          <span className="text-slate-300">
+                            {' '}
+                            ({gachaAppliedSol > 0 ? `리워드 신청 ${gachaAppliedSol} SOL 제외` : ''}
+                            {gachaAppliedSol > 0 && gachaExchangedSol > 0 ? ' · ' : ''}
+                            {gachaExchangedSol > 0 ? `뽑기권 교환 ${gachaExchangedSol} SOL 제외` : ''})
+                          </span>
                         )}
                         <span className="block mt-1">
                           남은 신청 가능 잔고는 <strong className="text-cyan-300 font-bold font-mono">{gachaAvailableSol} SOL</strong>입니다.
@@ -1051,8 +1134,13 @@ export const RewardModal: React.FC<RewardModalProps> = ({
                       <>
                         축하합니다! {selectedMember}님의 누적 뽑기 획득액은{' '}
                         <strong className="text-amber-400 font-bold font-mono">{gachaTotalSol} SOL</strong> ({userWins}개)이며,
-                        {gachaUsedSol > 0 && (
-                          <span className="text-slate-400"> (기신청 {gachaUsedSol} SOL 제외) </span>
+                        {(gachaAppliedSol > 0 || gachaExchangedSol > 0) && (
+                          <span className="text-slate-400">
+                            {' '}
+                            ({gachaAppliedSol > 0 ? `리워드 신청 ${gachaAppliedSol} SOL 제외` : ''}
+                            {gachaAppliedSol > 0 && gachaExchangedSol > 0 ? ' · ' : ''}
+                            {gachaExchangedSol > 0 ? `뽑기권 교환 ${gachaExchangedSol} SOL 제외` : ''})
+                          </span>
                         )}
                         현재 <strong className="text-cyan-300 font-bold font-mono">신청 가능 잔고는 {gachaAvailableSol} SOL</strong>입니다.
                         <span className="block mt-1.5 text-[11px] text-amber-300">
@@ -1450,9 +1538,11 @@ export const RewardModal: React.FC<RewardModalProps> = ({
                       ? `신청 가능: ${gachaAvailableSol} SOL`
                       : `남은 신청 가능 리워드 WIN: ${availableWins}`}
                   </span>
-                  {isGacha && gachaUsedSol > 0 && (
+                  {isGacha && (gachaAppliedSol > 0 || gachaExchangedSol > 0) && (
                     <span className="text-[10px] text-slate-500 block">
-                      (기신청 {gachaUsedSol} SOL 차감)
+                      ({gachaAppliedSol > 0 ? `리워드 신청 ${gachaAppliedSol} SOL 차감` : ''}
+                      {gachaAppliedSol > 0 && gachaExchangedSol > 0 ? ' · ' : ''}
+                      {gachaExchangedSol > 0 ? `뽑기권 교환 ${gachaExchangedSol} SOL 차감` : ''})
                     </span>
                   )}
                   {!isGacha && (usedWins > 0 || exchangedWins > 0) && (

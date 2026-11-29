@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { MEMBERS } from '@/constants/members';
-import { grantGachaTickets, recordGachaLog } from '@/lib/gachaServer';
+import { getTelegramConfig, grantGachaTickets, recordGachaLog } from '@/lib/gachaServer';
 import { getClientIp, normalizeIp } from '@/lib/ip';
 
 export const dynamic = 'force-dynamic';
@@ -218,6 +218,30 @@ export async function POST(request: NextRequest) {
       },
       createdAt: nowMs,
     });
+
+    try {
+      const { token: teleToken, chatId: teleChatId } = getTelegramConfig();
+      if (teleToken && teleChatId) {
+        const telegramText =
+          `📅 <b>[AIAL Winner] 출석보상 알림</b>\n` +
+          `━━━━━━━━━━━━━━━━━━\n` +
+          `👤 <b>출석 멤버:</b> <b>${member}</b>\n` +
+          `🎟️ <b>지급된 뽑기권:</b> +${ATTENDANCE_REWARD_TICKETS}장 (보유 ${newTickets}장)\n` +
+          `⏰ <b>출석 시각:</b> ${info.kstDate} ${info.kstTime} (KST)\n` +
+          `━━━━━━━━━━━━━━━━━━`;
+        const teleResp = await fetch(`https://api.telegram.org/bot${teleToken}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: teleChatId, text: telegramText, parse_mode: 'HTML' }),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!teleResp.ok) {
+          console.warn('Telegram attendance alert failed:', await teleResp.text());
+        }
+      }
+    } catch (teleErr) {
+      console.error('Telegram attendance alert error:', teleErr);
+    }
 
     const claimedRecords = await getTodayClaimedMembers(db, info.kstDate);
     const claimedMembers = claimedRecords.map((r) => r.member);

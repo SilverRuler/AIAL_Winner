@@ -5,7 +5,7 @@ import { getMachineDocId, getMachineLabel, isCapsuleSlot, normalizeMachineIndex 
 import { getAllMemberTicketBalances, getGachaMachineOps, getTelegramConfig, recordGachaLog } from '@/lib/gachaServer';
 
 // 캡슐토이(#15) 전용 뽑기권 소모량별 당첨 확률
-const CAPSULE_WIN_RATES: Record<number, number> = { 1: 10, 2: 15, 3: 20 };
+const CAPSULE_WIN_RATES: Record<number, number> = { 1: 10, 2: 25, 3: 40 };
 const CAPSULE_REWARD_AMOUNT = 0.003;
 
 const CAPSULE_PRIZES = [

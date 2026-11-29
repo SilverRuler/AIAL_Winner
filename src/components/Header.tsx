@@ -51,7 +51,7 @@ export const Header: React.FC<HeaderProps> = ({
   }, []);
 
   // 모바일·데스크톱 모두 버튼이 가로로 넘칠 때 기본 스크롤을 우측 끝(식사 등록 노출)으로 맞추고,
-  // 좌측 스와이프 / 마우스 휠 / 좌우 화살표 버튼으로 '명예의 전당'까지 전부 접근 가능하도록 유지
+  // 좌측 스와이프 / 마우스 휠 / 좌우 화살표 버튼으로 '공지사항'까지 전부 접근 가능하도록 유지
   useEffect(() => {
     const syncRightDefault = () => {
       const el = actionBarRef.current;
@@ -219,7 +219,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
 
-          {/* 2. 하단/우측: [명예의 전당] ~ [식사 등록] 가로 스크롤 영역 (데스크톱 휠·화살표 + 모바일 스와이프 지원) */}
+          {/* 2. 하단/우측: [공지사항] ~ [식사 등록] 가로 스크롤 영역 (데스크톱 휠·화살표 + 모바일 스와이프 지원) */}
           <div className="relative flex items-center flex-1 min-w-0 max-w-full">
             {canScrollLeft && (
               <div className="hidden sm:flex items-center absolute left-0 top-0 bottom-0 z-10 pr-4 bg-gradient-to-r from-slate-950 via-slate-950/95 to-transparent pointer-events-none">
@@ -241,10 +241,33 @@ export const Header: React.FC<HeaderProps> = ({
               onWheel={handleWheelScroll}
               className="flex items-center justify-start gap-1 sm:gap-2 overflow-x-auto no-scrollbar py-1 w-full min-w-0 max-w-full touch-pan-x"
             >
-            {/* 1) 명예의 전당 (first:ml-auto로 여유 폭이 있을 땐 우측 정렬, 넘칠 땐 좌측 끝까지 스크롤 가능) */}
+            {/* 1) 공지사항 (first:ml-auto로 여유 폭이 있을 땐 우측 정렬, 넘칠 땐 좌측 끝까지 스크롤 가능) */}
+            <button
+              onClick={onOpenNotice}
+              className="ml-auto inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-900 border border-blue-500/30 text-blue-300 hover:text-white hover:bg-blue-500/10 hover:border-blue-500/60 transition-all text-[11px] sm:text-sm font-semibold shrink-0 cursor-pointer relative"
+              title="AIAL Winner 공지사항"
+            >
+              <Bell className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-400" />
+              <span className="sm:hidden">공지</span>
+              <span className="hidden sm:inline">공지사항</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-400 absolute top-1.5 right-1.5 animate-pulse" />
+            </button>
+
+            {/* 2) 안내 (사용 방법) */}
+            <button
+              onClick={onOpenHowTo}
+              className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 hover:border-slate-600 transition-all text-[11px] sm:text-sm font-semibold shrink-0 cursor-pointer"
+              title="AIAL Winner 이용 방법 및 가이드"
+            >
+              <HelpCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-orange-400" />
+              <span className="sm:hidden">안내</span>
+              <span className="hidden sm:inline">안내</span>
+            </button>
+
+            {/* 3) 명예의 전당 */}
             <button
               onClick={onOpenLeaderboard}
-              className="ml-auto inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-900 border border-amber-500/30 text-amber-300 hover:bg-amber-500/10 hover:border-amber-500/60 transition-all text-[11px] sm:text-sm font-semibold shrink-0 cursor-pointer"
+              className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-900 border border-amber-500/30 text-amber-300 hover:bg-amber-500/10 hover:border-amber-500/60 transition-all text-[11px] sm:text-sm font-semibold shrink-0 cursor-pointer"
               title="먀미의 승리(WIN) 랭킹 및 명예의 전당"
             >
               <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
@@ -254,19 +277,7 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
             </button>
 
-            {/* 2) 공지사항 */}
-            <button
-              onClick={onOpenNotice}
-              className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-900 border border-blue-500/30 text-blue-300 hover:text-white hover:bg-blue-500/10 hover:border-blue-500/60 transition-all text-[11px] sm:text-sm font-semibold shrink-0 cursor-pointer relative"
-              title="AIAL Winner 공지사항"
-            >
-              <Bell className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-400" />
-              <span className="sm:hidden">공지</span>
-              <span className="hidden sm:inline">공지사항</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-blue-400 absolute top-1.5 right-1.5 animate-pulse" />
-            </button>
-
-            {/* 2-2) 운영자 잔고 (공지사항과 뽑기하러 가기 사이) */}
+            {/* 4) 잔고 (운영자 잔고) */}
             <button
               onClick={onOpenOperatorBalance}
               className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-900 border border-emerald-500/40 text-emerald-300 hover:text-white hover:bg-emerald-500/15 hover:border-emerald-400/70 transition-all text-[11px] sm:text-sm font-semibold shrink-0 cursor-pointer"
@@ -274,10 +285,10 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" />
               <span className="sm:hidden">잔고</span>
-              <span className="hidden sm:inline">운영자 잔고</span>
+              <span className="hidden sm:inline">잔고</span>
             </button>
 
-            {/* 3-1) 실시간 눈치 미니게임 (4500 포트 · 뽑기하러 가기 바로 왼쪽) */}
+            {/* 5) 실시간 눈치 미니게임 (4500 포트 · 뽑기게임 바로 왼쪽) */}
             <button
               type="button"
               onClick={() => {
@@ -294,7 +305,7 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="hidden sm:inline">미니게임</span>
             </button>
 
-            {/* 3-2) UFO 뽑기하러 가기 버튼 (서버 설정에 따라 4000 Jolt / 4100 Rapier 즉시 스위칭 리다이렉션) */}
+            {/* 6) UFO 뽑기게임 버튼 (서버 설정에 따라 4000 Jolt / 4100 Rapier 즉시 스위칭 리다이렉션) */}
             <button
               type="button"
               onClick={() => {
@@ -312,21 +323,10 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Gamepad2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-300" />
               <span className="sm:hidden">뽑기</span>
-              <span className="hidden sm:inline">뽑기하러 가기</span>
+              <span className="hidden sm:inline">뽑기게임</span>
             </button>
 
-            {/* 4) 사용 방법 */}
-            <button
-              onClick={onOpenHowTo}
-              className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 hover:border-slate-600 transition-all text-[11px] sm:text-sm font-semibold shrink-0 cursor-pointer"
-              title="AIAL Winner 이용 방법 및 가이드"
-            >
-              <HelpCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-orange-400" />
-              <span className="sm:hidden">안내</span>
-              <span className="hidden sm:inline">사용방법</span>
-            </button>
-
-            {/* 5) 식사 등록 */}
+            {/* 7) 식사 등록 */}
             <button
               onClick={onOpenNewMeal}
               className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-rose-500 text-white font-bold text-[11px] sm:text-sm shadow-md shadow-orange-500/25 hover:from-orange-600 hover:to-rose-600 hover:scale-[1.02] active:scale-[0.98] transition-all shrink-0 cursor-pointer"

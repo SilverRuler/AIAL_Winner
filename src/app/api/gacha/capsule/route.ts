@@ -67,10 +67,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 확률 판정 + 캡슐 종류는 당첨 여부와 무관하게 랜덤 연출
+    // 확률 판정 — 당첨이면 3개 캐릭터 캡슐 중 랜덤, 꽝이면 전용 꽝 캡슐
     const winRate = CAPSULE_WIN_RATES[ticketsUsed] ?? CAPSULE_WIN_RATES[1];
     const won = Math.random() * 100 < winRate;
-    const prize = CAPSULE_PRIZES[Math.floor(Math.random() * CAPSULE_PRIZES.length)];
+    const missPrize = { key: 'miss', name: '꽝', colorTheme: 'gold' as const };
+    const prize = won ? CAPSULE_PRIZES[Math.floor(Math.random() * CAPSULE_PRIZES.length)] : missPrize;
 
     let winRecord: GachaWinRecord | null = null;
     if (won) {

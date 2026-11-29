@@ -8,7 +8,9 @@ import {
   getMachineDocId,
   getMachineLabel,
   getRestingBoxPosition,
+  isFigureSlot,
   isPlushSlot,
+  isPusherSlot,
 } from '@/constants/gacha';
 import { MEMBERS } from '@/constants/members';
 import {
@@ -141,8 +143,8 @@ export async function POST(request: NextRequest) {
 
     // 1-3) 그룹별(3D 기기 / 일반 기기) 운영 중단/재개 명령
     const upperNorm = normalized.toUpperCase();
-    const groupOpsMatch = upperNorm.match(/^(3D|일반)(?:기기)?(?:운영)?(중단|재개)$/);
-    const groupOpsTarget = groupOpsMatch ? (groupOpsMatch[1] as '3D' | '일반') : null;
+    const groupOpsMatch = upperNorm.match(/^(피규어|인형|밀판)(?:기기)?(?:운영)?(중단|재개)$/);
+    const groupOpsTarget = groupOpsMatch ? (groupOpsMatch[1] as '피규어' | '인형' | '밀판') : null;
     const groupOpsAction = groupOpsMatch ? (groupOpsMatch[2] as '중단' | '재개') : null;
 
     const isRefillCmd = actionWord === '리필';
@@ -187,8 +189,9 @@ export async function POST(request: NextRequest) {
           `• <code>1번 정렬</code> ~ <code>${GACHA_TOTAL_SLOTS}번 정렬</code> — 재정렬과 동일\n` +
           `• <code>3번 기기 운영 중단</code> — 해당 번호 기기만 개별 점검중 전환 및 플레이 차단\n` +
           `• <code>3번 기기 운영 재개</code> — 해당 번호 기기 개별 점검중 해제\n` +
-          `• <code>3D 기기 운영 중단</code> / <code>재개</code> — 3D 인형 기기 5종 일괄 중단/재개\n` +
-          `• <code>일반 기기 운영 중단</code> / <code>재개</code> — 일반 박스 기기 8종 일괄 중단/재개\n\n` +
+          `• <code>피규어 기기 운영 중단</code> / <code>재개</code> — 피규어 기기 8종 일괄 중단/재개\n` +
+          `• <code>인형 기기 운영 중단</code> / <code>재개</code> — 인형 기기 5종 일괄 중단/재개\n` +
+          `• <code>밀판 기기 운영 중단</code> / <code>재개</code> — 밀판 기기 1종 일괄 중단/재개\n\n` +
           `<b>[3] 티켓 지급 / 차감</b>\n` +
           `• <code>전체 유저 1티켓 지급</code> — 12명 전원에게 뽑기권 +N장 일괄 지급\n` +
           `• <code>재쫄 유저 10티켓 지급</code> — 특정 멤버에게 뽑기권 +N장 지급 (<code>차감</code>도 지원)\n\n` +
@@ -444,15 +447,17 @@ export async function POST(request: NextRequest) {
 
     // [그룹별(3D 기기 / 일반 기기) 운영 중단 / 재개]
     if (groupOpsTarget && groupOpsAction) {
-      const is3D = groupOpsTarget === '3D';
       const isSuspending = groupOpsAction === '중단';
+      const categoryCheck =
+        groupOpsTarget === '인형' ? isPlushSlot : groupOpsTarget === '밀판' ? isPusherSlot : isFigureSlot;
       const targetIndices = Array.from({ length: GACHA_TOTAL_SLOTS }, (_, idx) => idx).filter((idx) =>
-        is3D ? isPlushSlot(idx) : !isPlushSlot(idx)
+        categoryCheck(idx)
       );
       const updatedOps = await setMachinesSuspendedBatch(db, targetIndices, isSuspending, 'telegram');
       const targetNums = targetIndices.map((i) => `${i + 1}번`).join(', ');
       const suspNums = updatedOps.suspendedMachines.map((i) => `${i + 1}번`).join(', ') || '없음';
-      const groupTitle = is3D ? '3D 인형 기기(5종)' : '일반 박스 기기(8종)';
+      const groupTitle =
+        groupOpsTarget === '인형' ? '인형 기기(5종)' : groupOpsTarget === '밀판' ? '밀판 기기(1종)' : '피규어 기기(8종)';
       await recordGachaLog(db, {
         type: 'admin_ops',
         member: '관리자(텔레그램)',

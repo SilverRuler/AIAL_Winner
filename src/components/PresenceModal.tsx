@@ -190,7 +190,7 @@ export const PresenceModal: React.FC<PresenceModalProps> = ({ isOpen, onClose })
           <div className="p-3 rounded-2xl bg-slate-950/90 border border-cyan-500/30">
             <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-bold">
               <Gamepad2 className="w-3.5 h-3.5 text-cyan-400" />
-              <span>뽑기방</span>
+              <span>가챠방</span>
             </div>
             <div className="text-xl font-black font-mono text-cyan-300 mt-1 flex items-baseline gap-1.5">
               <span>
@@ -244,7 +244,7 @@ export const PresenceModal: React.FC<PresenceModalProps> = ({ isOpen, onClose })
             <div className="py-10 text-center space-y-1.5">
               <p className="text-sm font-bold text-slate-300">현재 활성 접속자가 없습니다.</p>
               <p className="text-xs text-slate-500">
-                유저가 식사배틀·뽑기방·점검 페이지에 접속하면 자동으로 표시됩니다.
+                유저가 식사배틀·가챠방·점검 페이지에 접속하면 자동으로 표시됩니다.
               </p>
             </div>
           ) : (

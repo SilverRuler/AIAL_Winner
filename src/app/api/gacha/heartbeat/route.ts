@@ -6,7 +6,7 @@ import { buildGachaPageLabel, recordPresence } from '@/lib/presence';
 
 /**
  * POST /api/gacha/heartbeat
- * 현재 뽑기를 진행 중인 플레이어의 턴 락(TTL)을 안전하게 연장
+ * 현재 가챠를 진행 중인 플레이어의 턴 락(TTL)을 안전하게 연장
  * (플레이 도중 락 만료 방지 + 비정상 이탈 시 25초 내 자동 해제 보장)
  */
 export async function POST(request: NextRequest) {

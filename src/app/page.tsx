@@ -869,7 +869,7 @@ export default function Home() {
     }
   };
 
-  // 새 식사 등록 완료 시 (동일 타임 삭제 후 재등록으로 티켓 미지급 시에는 뽑기권 획득 모달 띄우지 않음)
+  // 새 식사 등록 완료 시 (동일 타임 삭제 후 재등록으로 티켓 미지급 시에는 가챠권 획득 모달 띄우지 않음)
   const handleMealSuccess = (newMeal: MealEntry, gachaTicketGranted = true) => {
     setMeals((prev) => {
       const updated = [newMeal, ...prev];
@@ -2039,7 +2039,7 @@ export default function Home() {
                 식사 등록이 완료되었습니다!
               </h3>
               <p className="text-xs sm:text-sm font-black text-amber-300">
-                🎟️ 뽑기권 +5 장이 지급되었습니다!
+                🎟️ 가챠권 +5 장이 지급되었습니다!
               </p>
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
                 <strong className="text-amber-300">{gachaPromptMember}</strong>님의 식사가 정상적으로 등록되었습니다.

@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     if (!isAdminAuthorized(request, body)) {
       return NextResponse.json(
-        { success: false, message: '관리자만 뽑기판을 초기화할 수 있습니다.' },
+        { success: false, message: '관리자만 가챠판을 초기화할 수 있습니다.' },
         { status: 403 }
       );
     }
@@ -90,7 +90,7 @@ export async function POST(request: NextRequest) {
       }
 
       resetCountTotal += 1;
-      const summary = `🔄 운영자(관리자)가 [${idx + 1}번 뽑기판] ${machineLabel}을(를) 중앙 정위치로 재정비했습니다.`;
+      const summary = `🔄 운영자(관리자)가 [${idx + 1}번 가챠판] ${machineLabel}을(를) 중앙 정위치로 재정비했습니다.`;
 
       await col.updateOne(
         { _id: docId as any },
@@ -117,7 +117,7 @@ export async function POST(request: NextRequest) {
     if (resetCountTotal === 0) {
       return NextResponse.json({
         success: true,
-        message: '초기화할 남은 상품이 없습니다. [뽑기판 리필] 버튼을 눌러 상품을 보충하세요.',
+        message: '초기화할 남은 상품이 없습니다. [가챠판 리필] 버튼을 눌러 상품을 보충하세요.',
         machineIndex: primaryIdx,
         machine: machines[primaryIdx],
         machines,
@@ -125,8 +125,8 @@ export async function POST(request: NextRequest) {
     }
 
     const logSummary = resetAll
-      ? `🔄 운영자(관리자)가 전체 뽑기판 중 남은 상품 ${resetCountTotal}개를 중앙 정위치로 재정비했습니다.`
-      : `🔄 운영자(관리자)가 [${primaryIdx + 1}번 뽑기판] ${getMachineLabel(primaryIdx)}을(를) 중앙 정위치로 재정비했습니다.`;
+      ? `🔄 운영자(관리자)가 전체 가챠판 중 남은 상품 ${resetCountTotal}개를 중앙 정위치로 재정비했습니다.`
+      : `🔄 운영자(관리자)가 [${primaryIdx + 1}번 가챠판] ${getMachineLabel(primaryIdx)}을(를) 중앙 정위치로 재정비했습니다.`;
 
     await recordGachaLog(db, {
       type: 'admin_reset',
@@ -146,7 +146,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error('Failed to reset gacha machine:', error);
     return NextResponse.json(
-      { success: false, message: '뽑기판 초기화 실패', error: error.message },
+      { success: false, message: '가챠판 초기화 실패', error: error.message },
       { status: 500 }
     );
   }

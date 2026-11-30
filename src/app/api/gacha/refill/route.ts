@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     if (!isAdminAuthorized(request, body)) {
       return NextResponse.json(
-        { success: false, message: '관리자만 뽑기판을 리필할 수 있습니다.' },
+        { success: false, message: '관리자만 가챠판을 리필할 수 있습니다.' },
         { status: 403 }
       );
     }
@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
       if (existingCount >= targetFullCount) continue;
 
       const freshItems = createSingleMachineItems(idx, now + idx * 10);
-      const summary = `📦 운영자(관리자)가 [${idx + 1}번 뽑기판] ${machineLabel}을(를) 새로 리필했습니다!`;
+      const summary = `📦 운영자(관리자)가 [${idx + 1}번 가챠판] ${machineLabel}을(를) 새로 리필했습니다!`;
 
       await col.updateOne(
         { _id: docId as any },
@@ -90,8 +90,8 @@ export async function POST(request: NextRequest) {
         success: true,
         refilledCount: 0,
         message: refillAll
-          ? `이미 ${GACHA_TOTAL_SLOTS}개 뽑기판 모두 상품이 채워져 있습니다.`
-          : `[${primaryIdx + 1}번 뽑기판] ${getMachineLabel(primaryIdx)}은(는) 이미 상품이 채워져 있습니다.`,
+          ? `이미 ${GACHA_TOTAL_SLOTS}개 가챠판 모두 상품이 채워져 있습니다.`
+          : `[${primaryIdx + 1}번 가챠판] ${getMachineLabel(primaryIdx)}은(는) 이미 상품이 채워져 있습니다.`,
         machineIndex: primaryIdx,
         machine: machines[primaryIdx],
         machines,
@@ -100,8 +100,8 @@ export async function POST(request: NextRequest) {
 
     const totalStock = machines.reduce((sum, m) => sum + m.items.length, 0);
     const summary = refillAll
-      ? `📦 운영자(관리자)가 빈 뽑기판 ${refilledLabels.length}개를 리필했습니다! (전체 ${totalStock}/${GACHA_TOTAL_SLOTS}개)`
-      : `📦 운영자(관리자)가 [${primaryIdx + 1}번 뽑기판] ${getMachineLabel(primaryIdx)}을(를) 리필했습니다!`;
+      ? `📦 운영자(관리자)가 빈 가챠판 ${refilledLabels.length}개를 리필했습니다! (전체 ${totalStock}/${GACHA_TOTAL_SLOTS}개)`
+      : `📦 운영자(관리자)가 [${primaryIdx + 1}번 가챠판] ${getMachineLabel(primaryIdx)}을(를) 리필했습니다!`;
 
     await recordGachaLog(db, {
       type: 'admin_refill',
@@ -122,7 +122,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error('Failed to refill gacha machine:', error);
     return NextResponse.json(
-      { success: false, message: '뽑기판 리필 실패', error: error.message },
+      { success: false, message: '가챠판 리필 실패', error: error.message },
       { status: 500 }
     );
   }

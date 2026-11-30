@@ -135,7 +135,7 @@ export async function GET(request: NextRequest) {
       claimedAt: doc.claimedAt,
     });
 
-    // 멤버별 총 뽑기 성공 수 / 기신청 수 / 남은 신청 가능 수 집계
+    // 멤버별 총 가챠 성공 수 / 기신청 수 / 남은 신청 가능 수 집계
     const actualWinsByMember: Record<string, number> = {};
     const lastWinDateByMember: Record<string, string> = {};
     for (const doc of allWinsRaw as any[]) {
@@ -211,7 +211,7 @@ export async function GET(request: NextRequest) {
       return b.totalSubmissions - a.totalSubmissions;
     });
 
-    // 식사배틀 승점 ↔ 뽑기권 교환 현황 집계
+    // 식사배틀 승점 ↔ 가챠권 교환 현황 집계
     const mealWinsByMember: Record<string, number> = {};
     for (const d of mealWinDocs as any[]) {
       if (d.member) mealWinsByMember[d.member] = (mealWinsByMember[d.member] || 0) + 1;
@@ -331,7 +331,7 @@ export async function GET(request: NextRequest) {
   } catch (error: any) {
     console.error('Failed to get gacha state:', error);
     return NextResponse.json(
-      { success: false, message: '뽑기 상태 조회 실패', error: error.message },
+      { success: false, message: '가챠 상태 조회 실패', error: error.message },
       { status: 500 }
     );
   }

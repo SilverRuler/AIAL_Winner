@@ -497,14 +497,14 @@ export const UfoClawMachine3D: React.FC<UfoClawMachine3DProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMyTurn, turnKey, setCranePhase, playTone]);
 
-  // 대기 상태에서 서버 폴링 또는 뽑기판 전환으로 items 변경 시 3D 씬 동기화 (본인 턴/저장 중이 아닐 때)
+  // 대기 상태에서 서버 폴링 또는 가챠판 전환으로 items 변경 시 3D 씬 동기화 (본인 턴/저장 중이 아닐 때)
   useEffect(() => {
     if (!isMyTurn && !isFinishing && phaseRef.current === 'idle' && simControlRef.current) {
       simControlRef.current.syncFromItems(items);
     }
   }, [items, isMyTurn, isFinishing]);
 
-  // 뽑기판 전환(이전/다음 뽑기) 시 대기 크레인 홈 위치 및 피드백 초기화
+  // 가챠판 전환(이전/다음 가챠) 시 대기 크레인 홈 위치 및 피드백 초기화
   useEffect(() => {
     if (!isMyTurn && !isFinishing && phaseRef.current === 'idle' && simControlRef.current) {
       setClawFeedback('');
@@ -2087,7 +2087,7 @@ export const UfoClawMachine3D: React.FC<UfoClawMachine3DProps> = ({
     if (lockedByOther) return `🔒 현재 ${lockedByOther}님이 크레인을 조작 중입니다...`;
     switch (phase) {
       case 'idle':
-        return '하단 [뽑기 시작]을 눌러 UFO 브릿지 크레인을 조작하세요!';
+        return '하단 [가챠 시작]을 눌러 UFO 브릿지 크레인을 조작하세요!';
       case 'ready_right':
         return '1단계: [➡ 우측 이동] 버튼을 꾹 눌렀다가 원하는 X 위치에서 떼세요!';
       case 'moving_right':
@@ -2136,7 +2136,7 @@ export const UfoClawMachine3D: React.FC<UfoClawMachine3DProps> = ({
           </button>
         </div>
 
-        {/* 개별 뽑기판 빠른 전환 탭 (#1 ~ #6) + 우측 관리자 전용 개별 리필/초기화 버튼 */}
+        {/* 개별 가챠판 빠른 전환 탭 (#1 ~ #6) + 우측 관리자 전용 개별 리필/초기화 버튼 */}
         {machineSummaries.length > 0 && (
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
@@ -2179,14 +2179,14 @@ export const UfoClawMachine3D: React.FC<UfoClawMachine3DProps> = ({
                   onClick={onAdminRefill}
                   disabled={isRefilling || isResetting || isCraneLockedToFront}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-emerald-300 text-[11px] font-black cursor-pointer disabled:opacity-45 transition-colors"
-                  title={`현재 선택된 ${machineLabel} 뽑기판 리필`}
+                  title={`현재 선택된 ${machineLabel} 가챠판 리필`}
                 >
                   {isRefilling ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <PackagePlus className="w-3.5 h-3.5" />
                   )}
-                  <span>뽑기판 리필</span>
+                  <span>가챠판 리필</span>
                 </button>
 
                 <button
@@ -2194,14 +2194,14 @@ export const UfoClawMachine3D: React.FC<UfoClawMachine3DProps> = ({
                   onClick={onAdminReset}
                   disabled={isResetting || isRefilling || isCraneLockedToFront}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 text-[11px] font-black cursor-pointer disabled:opacity-45 transition-colors"
-                  title={`현재 선택된 ${machineLabel} 뽑기판 중앙 정위치 재정렬`}
+                  title={`현재 선택된 ${machineLabel} 가챠판 중앙 정위치 재정렬`}
                 >
                   {isResetting ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <RotateCcw className="w-3.5 h-3.5" />
                   )}
-                  <span>뽑기판 재정렬</span>
+                  <span>가챠판 재정렬</span>
                 </button>
               </div>
             )}
@@ -2272,7 +2272,7 @@ export const UfoClawMachine3D: React.FC<UfoClawMachine3DProps> = ({
           {cameraView === 'front' && (
             <div
               className="inline-flex items-center rounded-full border border-emerald-500/50 bg-slate-900/85 backdrop-blur-sm shadow-md overflow-hidden"
-              title="까치발 시점 조절 (최대 45° · 뽑기 조작 가능)"
+              title="까치발 시점 조절 (최대 45° · 가챠 조작 가능)"
             >
               <button
                 type="button"
@@ -2357,11 +2357,11 @@ export const UfoClawMachine3D: React.FC<UfoClawMachine3DProps> = ({
           </div>
         )}
 
-        {/* 연속 뽑기 진행 회차 뱃지 */}
+        {/* 연속 가챠 진행 회차 뱃지 */}
         {isMyTurn && sessionProgress && sessionProgress.total > 1 && (
           <div className="absolute top-2.5 right-2.5 pointer-events-none px-3 py-1 rounded-xl bg-indigo-950/90 border border-cyan-400/50 text-xs font-black text-cyan-200 shadow-lg backdrop-blur-sm flex items-center gap-1.5">
             <span>
-              🔥 연속 뽑기 {sessionProgress.current} / {sessionProgress.total}회
+              🔥 연속 가챠 {sessionProgress.current} / {sessionProgress.total}회
             </span>
             {sessionProgress.bonusPlays > 0 &&
               sessionProgress.current > sessionProgress.total - sessionProgress.bonusPlays && (
@@ -2372,7 +2372,7 @@ export const UfoClawMachine3D: React.FC<UfoClawMachine3DProps> = ({
           </div>
         )}
 
-        {/* 다른 멤버가 뽑기 진행 중일 때 동시 진행 방지 안내 오버레이 */}
+        {/* 다른 멤버가 가챠 진행 중일 때 동시 진행 방지 안내 오버레이 */}
         {lockedByOther && !isMyTurn && (
           <div className="absolute inset-0 z-10 bg-slate-950/45 backdrop-blur-[1.5px] flex items-center justify-center p-4 pointer-events-auto">
             <div className="px-5 py-3.5 rounded-2xl bg-slate-900/95 border border-rose-500/60 shadow-2xl text-center space-y-1 max-w-xs">
@@ -2380,12 +2380,12 @@ export const UfoClawMachine3D: React.FC<UfoClawMachine3DProps> = ({
                 <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping" />
                 <span>
                   {otherSessionProgress && otherSessionProgress.total > 1
-                    ? `연속 뽑기 진행 중 (${otherSessionProgress.current}/${otherSessionProgress.total}회)`
-                    : '현재 뽑기 진행 중'}
+                    ? `연속 가챠 진행 중 (${otherSessionProgress.current}/${otherSessionProgress.total}회)`
+                    : '현재 가챠 진행 중'}
                 </span>
               </div>
               <p className="text-sm font-black text-white">
-                🔒 <span className="text-amber-300">{lockedByOther}</span>님이 뽑기를 진행 중입니다
+                🔒 <span className="text-amber-300">{lockedByOther}</span>님이 가챠를 진행 중입니다
               </p>
               <p className="text-[11px] text-slate-400">
                 완료 후 상자 위치가 반영되면 바로 참여할 수 있습니다.
@@ -2402,26 +2402,26 @@ export const UfoClawMachine3D: React.FC<UfoClawMachine3DProps> = ({
             <div className="text-xs text-slate-300 text-center md:text-left space-y-0.5">
               <div>
                 선택된 플레이어: <strong className="text-amber-400">{selectedMember}</strong>{' '}
-                <span className="text-slate-400">(보유 뽑기권 {selectedMemberTickets}장)</span>
+                <span className="text-slate-400">(보유 가챠권 {selectedMemberTickets}장)</span>
               </div>
               <div className="text-[11px] text-cyan-300 font-bold">
-                현재 뽑기판 [{machineIndex + 1}/{machineCount}]:{' '}
+                현재 가챠판 [{machineIndex + 1}/{machineCount}]:{' '}
                 <span className="text-white">{machineLabel}</span> · {machineDifficulty} ·{' '}
                 <span className="text-amber-300 font-mono">{machineRewardSol} SOL</span>
               </div>
             </div>
 
-            {/* 이전 뽑기 / 뽑기 시작 / 다음 뽑기 버튼 라인 */}
+            {/* 이전 가챠 / 가챠 시작 / 다음 가챠 버튼 라인 */}
             <div className="flex items-center gap-2 w-full md:w-auto justify-center">
               <button
                 type="button"
                 disabled={isCraneLockedToFront || isStarting}
                 onClick={onPrevMachine}
                 className="inline-flex items-center justify-center gap-1 px-3.5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600/80 hover:border-cyan-400/60 text-slate-200 hover:text-cyan-200 font-black text-xs sm:text-sm transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
-                title="이전 뽑기판으로 이동"
+                title="이전 가챠판으로 이동"
               >
                 <ChevronLeft className="w-4 h-4" />
-                <span>이전 뽑기</span>
+                <span>이전 가챠</span>
               </button>
 
               <button
@@ -2445,8 +2445,8 @@ export const UfoClawMachine3D: React.FC<UfoClawMachine3DProps> = ({
                   : items.length === 0
                   ? '📦 품절 (리필 대기)'
                   : selectedMemberTickets < 1
-                  ? '뽑기권 부족'
-                  : '🕹️ 뽑기 시작!'}
+                  ? '가챠권 부족'
+                  : '🕹️ 가챠 시작!'}
               </button>
 
               <button
@@ -2454,9 +2454,9 @@ export const UfoClawMachine3D: React.FC<UfoClawMachine3DProps> = ({
                 disabled={isCraneLockedToFront || isStarting}
                 onClick={onNextMachine}
                 className="inline-flex items-center justify-center gap-1 px-3.5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600/80 hover:border-cyan-400/60 text-slate-200 hover:text-cyan-200 font-black text-xs sm:text-sm transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
-                title="다음 뽑기판으로 이동"
+                title="다음 가챠판으로 이동"
               >
-                <span>다음 뽑기</span>
+                <span>다음 가챠</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>

@@ -138,20 +138,20 @@ export const RewardModal: React.FC<RewardModalProps> = ({
   const [showAdminApps, setShowAdminApps] = useState<boolean>(false);
   const [revertingAppId, setRevertingAppId] = useState<string | null>(null);
 
-  // 멤버별 뽑기권 교환 차감 승수 맵 (식사배틀 전용)
+  // 멤버별 가챠권 교환 차감 승수 맵 (식사배틀 전용)
   const [memberExchangedWins, setMemberExchangedWins] = useState<Record<string, number>>({});
 
   // 멤버별 기 풀이 완료한 퀴즈 ID 목록 맵 (중복 배정 방지)
   const [memberSolvedQuizIds, setMemberSolvedQuizIds] = useState<Record<string, string[]>>({});
 
-  // 멤버별 실제 총 뽑기/승수 (gacha 모드에서는 API 응답으로도 보완)
+  // 멤버별 실제 총 가챠/승수 (gacha 모드에서는 API 응답으로도 보완)
   const [memberActualWinsMap, setMemberActualWinsMap] = useState<Record<string, number>>({});
 
-  // 멤버별 UFO 뽑기 SOL 잔고 맵 (gacha 전용: 총 획득 / 기신청 / 신청 가능)
+  // 멤버별 UFO 가챠 SOL 잔고 맵 (gacha 전용: 총 획득 / 기신청 / 신청 가능)
   const [memberTotalSolMap, setMemberTotalSolMap] = useState<Record<string, number>>({});
   const [memberUsedSolMap, setMemberUsedSolMap] = useState<Record<string, number>>({});
   const [memberAvailableSolMap, setMemberAvailableSolMap] = useState<Record<string, number>>({});
-  // 멤버별 "뽑기권 교환"으로 차감된 SOL 맵 (기신청과 구분 표기용)
+  // 멤버별 "가챠권 교환"으로 차감된 SOL 맵 (기신청과 구분 표기용)
   const [memberExchangedSolMap, setMemberExchangedSolMap] = useState<Record<string, number>>({});
 
   // 멤버 탭 필터가 가로로 넘칠 때의 스크롤 상태 (좌/우 버튼 표시 여부, 마우스 휠 가로 스크롤 지원)
@@ -206,7 +206,7 @@ export const RewardModal: React.FC<RewardModalProps> = ({
     return Math.max(0, roundSol(gachaTotalSol - gachaUsedSol));
   }, [isGacha, selectedMember, memberAvailableSolMap, gachaTotalSol, gachaUsedSol]);
 
-  // 현재 선택된 멤버가 "뽑기권 교환"으로 차감한 SOL (기신청과 별도 표기용)
+  // 현재 선택된 멤버가 "가챠권 교환"으로 차감한 SOL (기신청과 별도 표기용)
   const gachaExchangedSol = useMemo(() => {
     if (!isGacha || selectedMember === 'all') return 0;
     return memberExchangedSolMap[selectedMember] || 0;
@@ -240,19 +240,19 @@ export const RewardModal: React.FC<RewardModalProps> = ({
     return memberUsedWins[selectedMember] || 0;
   }, [selectedMember, memberUsedWins]);
 
-  // 현재 선택된 멤버의 뽑기권 교환 차감 승수 (식사배틀 전용)
+  // 현재 선택된 멤버의 가챠권 교환 차감 승수 (식사배틀 전용)
   const exchangedWins = useMemo(() => {
     if (isGacha || selectedMember === 'all') return 0;
     return memberExchangedWins[selectedMember] || 0;
   }, [isGacha, selectedMember, memberExchangedWins]);
 
-  // 남은 신청 가능 리워드 승수 (식사배틀에서는 뽑기권 교환으로 음수 표기 가능)
+  // 남은 신청 가능 리워드 승수 (식사배틀에서는 가챠권 교환으로 음수 표기 가능)
   const availableWins = useMemo(() => {
     if (isGacha) return Math.max(0, userWins - usedWins);
     return userWins - usedWins - exchangedWins;
   }, [isGacha, userWins, usedWins, exchangedWins]);
 
-  // 최대 신청 가능 수량 (식사: 5WIN 단위, 뽑기: 1개 단위)
+  // 최대 신청 가능 수량 (식사: 5WIN 단위, 가챠: 1개 단위)
   const maxClaimableWins = useMemo(() => {
     if (availableWins < minUnit) return 0;
     return Math.floor(availableWins / minUnit) * minUnit;
@@ -268,7 +268,7 @@ export const RewardModal: React.FC<RewardModalProps> = ({
     return opts;
   }, [maxClaimableWins, minUnit]);
 
-  // 리워드 신청 가능 여부 (뽑기: SOL 잔고 0.01 이상, 식사: 5WIN 이상)
+  // 리워드 신청 가능 여부 (가챠: SOL 잔고 0.01 이상, 식사: 5WIN 이상)
   const canApplyReward = isGacha ? gachaAvailableSol >= 0.01 : availableWins >= minUnit;
 
   // 승수 / SOL 잔고 변경 시 기본 입력값 동기화
@@ -678,7 +678,7 @@ export const RewardModal: React.FC<RewardModalProps> = ({
               ? data.remainingAvailableSol
               : Math.max(0, roundSol(gachaAvailableSol - parsedRequestedSol));
           setApplySuccessMsg(
-            `${selectedMember}님의 UFO 뽑기 ${parsedRequestedSol} SOL 리워드 신청이 접수되었습니다! (남은 신청 가능: ${remainingSol} SOL)`
+            `${selectedMember}님의 UFO 가챠 ${parsedRequestedSol} SOL 리워드 신청이 접수되었습니다! (남은 신청 가능: ${remainingSol} SOL)`
           );
         } else {
           const remaining =
@@ -776,7 +776,7 @@ export const RewardModal: React.FC<RewardModalProps> = ({
       : `${app.requestedWins} WIN`;
     const ok = confirm(
       `[${app.member}] ${app.date || ''}에 신청한 ${
-        isGacha ? 'UFO 뽑기' : '식사배틀'
+        isGacha ? 'UFO 가챠' : '식사배틀'
       } ${amountLabel} 리워드 신청을 취소(Revert)하시겠습니까?\n\n차감되었던 ${amountLabel}이(가) 즉시 복구됩니다.`
     );
     if (!ok) return;
@@ -834,7 +834,7 @@ export const RewardModal: React.FC<RewardModalProps> = ({
         member: formMember.trim(),
         amount: amt,
         unit: formUnit.trim() || 'SOL',
-        title: formTitle.trim() || `${formMember} ${isGacha ? 'UFO 뽑기 리워드 지급' : '우승 리워드 지급'}`,
+        title: formTitle.trim() || `${formMember} ${isGacha ? 'UFO 가챠 리워드 지급' : '우승 리워드 지급'}`,
         txHash: formTxHash.trim(),
         date: formDate.trim() || new Date().toISOString().split('T')[0],
         memo: formMemo.trim(),
@@ -944,14 +944,14 @@ export const RewardModal: React.FC<RewardModalProps> = ({
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-1.5 flex-wrap">
-                <span>{isGacha ? 'UFO 뽑기 리워드(SOL) 지급 현황' : '리워드(SOL) 지급 현황'}</span>
+                <span>{isGacha ? 'UFO 가챠 리워드(SOL) 지급 현황' : '리워드(SOL) 지급 현황'}</span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 font-bold">
                   Solana 온체인 검증
                 </span>
               </h2>
               <p className="text-[11px] text-slate-400">
                 {isGacha
-                  ? 'UFO 뽑기 당첨자에게 지급된 솔라나(SOL) 트랜잭션을 식사배틀과 별도로 관리·검증합니다.'
+                  ? 'UFO 가챠 당첨자에게 지급된 솔라나(SOL) 트랜잭션을 식사배틀과 별도로 관리·검증합니다.'
                   : '우승자에게 실제로 지급된 솔라나(SOL) 트랜잭션을 Solscan에서 실시간 검증합니다.'}
               </p>
             </div>
@@ -1083,13 +1083,13 @@ export const RewardModal: React.FC<RewardModalProps> = ({
                 <div className="space-y-2.5 pt-1">
                   <h3 className="text-base sm:text-lg font-black text-rose-400 leading-snug">
                     {isGacha
-                      ? '아직 신청 가능한 UFO 뽑기 리워드(SOL)가 없습니다.'
+                      ? '아직 신청 가능한 UFO 가챠 리워드(SOL)가 없습니다.'
                       : '5WIN 미만은 리워드를 받기 위한 최소 승수를 채우지 못했습니다.'}
                   </h3>
                   <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
                     {isGacha ? (
                       <>
-                        UFO 뽑기 리워드는 상자별 획득한 SOL(상품별 0.003 ~ 0.01 SOL) 중{' '}
+                        UFO 가챠 리워드는 상자별 획득한 SOL(상품별 0.003 ~ 0.01 SOL) 중{' '}
                         <strong className="text-purple-300 font-bold">원하는 SOL 수량을 직접 입력</strong>해 신청하실 수 있습니다.
                         현재 {selectedMember}님의 누적 획득액은 <strong className="text-amber-400 font-mono">{gachaTotalSol} SOL</strong>이며,
                         {(gachaAppliedSol > 0 || gachaExchangedSol > 0) && (
@@ -1097,7 +1097,7 @@ export const RewardModal: React.FC<RewardModalProps> = ({
                             {' '}
                             ({gachaAppliedSol > 0 ? `리워드 신청 ${gachaAppliedSol} SOL 제외` : ''}
                             {gachaAppliedSol > 0 && gachaExchangedSol > 0 ? ' · ' : ''}
-                            {gachaExchangedSol > 0 ? `뽑기권 교환 ${gachaExchangedSol} SOL 제외` : ''})
+                            {gachaExchangedSol > 0 ? `가챠권 교환 ${gachaExchangedSol} SOL 제외` : ''})
                           </span>
                         )}
                         <span className="block mt-1">
@@ -1115,7 +1115,7 @@ export const RewardModal: React.FC<RewardModalProps> = ({
                           남은 신청 가능 리워드 WIN은 <strong className="text-cyan-300 font-bold">{availableWins}</strong>입니다.
                           {exchangedWins > 0 && (
                             <span className="text-amber-300 font-semibold">
-                              (뽑기권과 승수 교환 {exchangedWins}회 차감)
+                              (가챠권과 승수 교환 {exchangedWins}회 차감)
                             </span>
                           )}
                         </span>
@@ -1132,14 +1132,14 @@ export const RewardModal: React.FC<RewardModalProps> = ({
                   <p className="text-xs text-slate-300 max-w-md mx-auto leading-relaxed">
                     {isGacha ? (
                       <>
-                        축하합니다! {selectedMember}님의 누적 뽑기 획득액은{' '}
+                        축하합니다! {selectedMember}님의 누적 가챠 획득액은{' '}
                         <strong className="text-amber-400 font-bold font-mono">{gachaTotalSol} SOL</strong> ({userWins}개)이며,
                         {(gachaAppliedSol > 0 || gachaExchangedSol > 0) && (
                           <span className="text-slate-400">
                             {' '}
                             ({gachaAppliedSol > 0 ? `리워드 신청 ${gachaAppliedSol} SOL 제외` : ''}
                             {gachaAppliedSol > 0 && gachaExchangedSol > 0 ? ' · ' : ''}
-                            {gachaExchangedSol > 0 ? `뽑기권 교환 ${gachaExchangedSol} SOL 제외` : ''})
+                            {gachaExchangedSol > 0 ? `가챠권 교환 ${gachaExchangedSol} SOL 제외` : ''})
                           </span>
                         )}
                         현재 <strong className="text-cyan-300 font-bold font-mono">신청 가능 잔고는 {gachaAvailableSol} SOL</strong>입니다.
@@ -1156,7 +1156,7 @@ export const RewardModal: React.FC<RewardModalProps> = ({
                         현재 <strong className="text-cyan-300 font-bold">남은 신청 가능 리워드 WIN은 {availableWins}입니다.</strong>
                         {exchangedWins > 0 && (
                           <span className="text-amber-300 font-semibold">
-                            (뽑기권과 승수 교환 {exchangedWins}회 차감)
+                            (가챠권과 승수 교환 {exchangedWins}회 차감)
                           </span>
                         )}{' '}
                         (최대 {maxClaimableWins}WIN 신청 가능)
@@ -1542,14 +1542,14 @@ export const RewardModal: React.FC<RewardModalProps> = ({
                     <span className="text-[10px] text-slate-500 block">
                       ({gachaAppliedSol > 0 ? `리워드 신청 ${gachaAppliedSol} SOL 차감` : ''}
                       {gachaAppliedSol > 0 && gachaExchangedSol > 0 ? ' · ' : ''}
-                      {gachaExchangedSol > 0 ? `뽑기권 교환 ${gachaExchangedSol} SOL 차감` : ''})
+                      {gachaExchangedSol > 0 ? `가챠권 교환 ${gachaExchangedSol} SOL 차감` : ''})
                     </span>
                   )}
                   {!isGacha && (usedWins > 0 || exchangedWins > 0) && (
                     <span className="text-[10px] text-slate-500 block">
                       ({usedWins > 0 ? `기신청 ${formatUnit(usedWins)} 차감` : ''}
                       {usedWins > 0 && exchangedWins > 0 ? ' · ' : ''}
-                      {exchangedWins > 0 ? `뽑기권과 승수 교환 ${exchangedWins}회 차감` : ''})
+                      {exchangedWins > 0 ? `가챠권과 승수 교환 ${exchangedWins}회 차감` : ''})
                     </span>
                   )}
                 </div>
@@ -1772,7 +1772,7 @@ export const RewardModal: React.FC<RewardModalProps> = ({
                         <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-bold font-mono">
                           {isGacha
                             ? `신청 가능: ${gachaAvailableSol} SOL`
-                            : `남은 신청 가능 리워드 WIN: ${availableWins}${exchangedWins > 0 ? ` (뽑기권과 승수 교환 ${exchangedWins}회 차감)` : ''}`}
+                            : `남은 신청 가능 리워드 WIN: ${availableWins}${exchangedWins > 0 ? ` (가챠권과 승수 교환 ${exchangedWins}회 차감)` : ''}`}
                         </span>
                       </>
                     )}
@@ -1827,7 +1827,7 @@ export const RewardModal: React.FC<RewardModalProps> = ({
                   <h3 className="text-xs font-black text-rose-300 flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4 text-rose-400" />
                     <span>
-                      관리자 전용 · {isGacha ? 'UFO 뽑기' : '식사배틀'} 리워드 신청 내역 (
+                      관리자 전용 · {isGacha ? 'UFO 가챠' : '식사배틀'} 리워드 신청 내역 (
                       {selectedMember === 'all' ? '전체' : selectedMember} {filteredApplications.length}건)
                     </span>
                   </h3>

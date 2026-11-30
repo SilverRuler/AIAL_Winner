@@ -347,7 +347,7 @@ export async function POST(request: NextRequest) {
         _id: newEntry.id as any,
       });
 
-      // 식사 등록 시 승패 무관하게 해당 멤버에게 UFO 뽑기권 5회 자동 적립
+      // 식사 등록 시 승패 무관하게 해당 멤버에게 UFO 가챠권 5회 자동 적립
       // 단, 동일 날짜·타임·멤버로 삭제 후 재등록 시 중복 지급(악용) 원천 차단
       let gachaTicketGranted = false;
       let newTicketBalance: number | undefined = undefined;
@@ -366,7 +366,7 @@ export async function POST(request: NextRequest) {
         gachaTicketGranted = true;
       } catch (ticketErr: any) {
         if (ticketErr?.code === 11000) {
-          // 이미 해당 날짜·타임에 뽑기권이 지급된 이력이 있으므로 중복 지급 생략
+          // 이미 해당 날짜·타임에 가챠권이 지급된 이력이 있으므로 중복 지급 생략
           gachaTicketGranted = false;
         } else {
           console.warn('Failed to grant gacha ticket on meal insert:', ticketErr);
@@ -481,6 +481,18 @@ export async function PATCH(request: NextRequest) {
               message: hasAuthorTrack
                 ? '본인이 작성한 기기(IP/브라우저)에서만 수정할 수 있습니다.'
                 : '작성 기기 기록 기능 적용 전에 등록된 게시글은 관리자만 수정할 수 있습니다.',
+            },
+            { status: 403 }
+          );
+        }
+
+        // 본인 작성 게시글이어도, 그 타임대가 이미 지났으면 수정 불가 (관리자는 예외)
+        const slotTimeCheck = checkCanRegisterMeal(String(targetMeal.date), targetMeal.slot);
+        if (!slotTimeCheck.canRegister) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: `해당 타임대(${targetMeal.slot})가 마감되어 더 이상 수정할 수 없습니다. (${slotTimeCheck.reason || ''})`,
             },
             { status: 403 }
           );
@@ -631,6 +643,18 @@ export async function DELETE(request: NextRequest) {
               message: hasAuthorTrack
                 ? '본인이 작성한 기기(IP/브라우저)에서만 삭제할 수 있습니다.'
                 : '작성 기기 기록 기능 적용 전에 등록된 게시글은 관리자만 삭제할 수 있습니다.',
+            },
+            { status: 403 }
+          );
+        }
+
+        // 본인 작성 게시글이어도, 그 타임대가 이미 지났으면 삭제 불가 (관리자는 예외)
+        const slotTimeCheck = checkCanRegisterMeal(String(targetMeal.date), targetMeal.slot);
+        if (!slotTimeCheck.canRegister) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: `해당 타임대(${targetMeal.slot})가 마감되어 더 이상 삭제할 수 없습니다. (${slotTimeCheck.reason || ''})`,
             },
             { status: 403 }
           );

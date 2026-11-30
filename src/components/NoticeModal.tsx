@@ -285,13 +285,13 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
                 <p className="text-amber-300 text-xs sm:text-sm flex items-start gap-2">
                   <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                   <span>
-                    승점 1WIN → 뽑기권 5회 교환은 <strong className="text-white">보유 중인 신청 가능 리워드 WIN(1WIN 이상)</strong>에 대해서만 가능하도록 마이너스 가불을 차단했으며, 식사 삭제 후 재등록 시 뽑기권 중복 지급도 방지됩니다.
+                    승점 1WIN → 가챠권 5회 교환은 <strong className="text-white">보유 중인 신청 가능 리워드 WIN(1WIN 이상)</strong>에 대해서만 가능하도록 마이너스 가불을 차단했으며, 식사 삭제 후 재등록 시 가챠권 중복 지급도 방지됩니다.
                   </span>
                 </p>
                 <p className="text-cyan-300 text-xs sm:text-sm flex items-start gap-2">
                   <Gamepad2 className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
                   <span>
-                    UFO 뽑기의 상자별 난이도·리워드 개편, 까치발 시점 조작, SOL 직접 입력 리워드 신청 등 상세 변경 사항은 뽑기 페이지의 <strong>[UFO 공지]</strong>에서 확인하실 수 있습니다.
+                    UFO 가챠의 상자별 난이도·리워드 개편, 까치발 시점 조작, SOL 직접 입력 리워드 신청 등 상세 변경 사항은 가챠 페이지의 <strong>[UFO 공지]</strong>에서 확인하실 수 있습니다.
                   </span>
                 </p>
               </div>
@@ -328,7 +328,7 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
                 <p className="text-sm sm:text-base font-bold text-white flex items-start gap-2 pt-2">
                   <CalendarCheck className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                   <span>
-                    상단 헤더에 <strong className="text-amber-300">[출석보상]</strong> (모바일: <strong>출석</strong>) 버튼이 추가되었습니다! 매일 <strong className="text-white">오전 08:00~10:00 · 저녁 18:00~20:00 (KST)</strong>에 접속해 본인 닉네임을 누르면 <strong className="text-amber-300">뽑기권 +3장</strong>이 즉시 지급됩니다.
+                    상단 헤더에 <strong className="text-amber-300">[출석보상]</strong> (모바일: <strong>출석</strong>) 버튼이 추가되었습니다! 매일 <strong className="text-white">오전 08:00~10:00 · 저녁 18:00~20:00 (KST)</strong>에 접속해 본인 닉네임을 누르면 <strong className="text-amber-300">가챠권 +3장</strong>이 즉시 지급됩니다.
                   </span>
                 </p>
                 <p className="text-slate-200 text-xs sm:text-sm flex items-start gap-2">
@@ -339,13 +339,13 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
                 </p>
                 <div className="ml-6 bg-slate-900/90 border border-slate-800 rounded-lg p-2.5 space-y-1 text-[11px] sm:text-xs text-slate-300">
                   <p>• <strong className="text-white">정규 시간:</strong> 매일 <strong className="text-fuchsia-300">14:00 ~ 14:03 (KST)</strong> 입장 대기 → 14:03 정각 입장 마감 (게릴라 오픈 가능)</p>
-                  <p>• <strong className="text-white">규칙:</strong> 30초 내 1~9 중 중복되지 않는 <strong className="text-amber-300">가장 낮은 숫자</strong>를 고른 단독 1명 우승 → <strong className="text-emerald-300">뽑기권 +5장</strong> 지급</p>
+                  <p>• <strong className="text-white">규칙:</strong> 30초 내 1~9 중 중복되지 않는 <strong className="text-amber-300">가장 낮은 숫자</strong>를 고른 단독 1명 우승 → <strong className="text-emerald-300">가챠권 +5장</strong> 지급</p>
                   <p>• <strong className="text-white">서든데스 & 이탈:</strong> 전원 중복 시 30초 서든데스 재경기(최대 3회), 14:03 마감 후 새로고침·화면 이탈 시 즉시 탈락(OUT), 1닉네임·1IP 중복 참여 차단</p>
                 </div>
                 <p className="text-slate-300 text-xs sm:text-sm flex items-start gap-2">
                   <Wallet className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                   <span>
-                    <strong className="text-emerald-300">[운영자 잔고]</strong> 모달에 미신청·미지급 리워드(식사 WIN + UFO 뽑기)를 차감한 <strong className="text-white">예상 잔여 잔고</strong> 표시가 추가되었습니다.
+                    <strong className="text-emerald-300">[운영자 잔고]</strong> 모달에 미신청·미지급 리워드(식사 WIN + UFO 가챠)를 차감한 <strong className="text-white">예상 잔여 잔고</strong> 표시가 추가되었습니다.
                   </span>
                 </p>
                 <p className="text-slate-300 text-xs sm:text-sm flex items-start gap-2">
@@ -357,7 +357,7 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
                 <p className="text-cyan-300 text-xs sm:text-sm flex items-start gap-2">
                   <Gamepad2 className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
                   <span>
-                    UFO 뽑기판 13종 확장(신규 3D 인형 4종 포함)·실시간 관전(LIVE)·뽑기정보 스펙표는 뽑기 페이지의 <strong>[UFO 공지]</strong>와 <strong>[뽑기정보]</strong>에서 확인하실 수 있습니다.
+                    UFO 가챠판 13종 확장(신규 3D 인형 4종 포함)·실시간 관전(LIVE)·가챠정보 스펙표는 가챠 페이지의 <strong>[UFO 공지]</strong>와 <strong>[가챠정보]</strong>에서 확인하실 수 있습니다.
                   </span>
                 </p>
               </div>
@@ -398,7 +398,7 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
                   </span>
                 </p>
                 <div className="ml-6 bg-slate-900/90 border border-slate-800 rounded-lg p-2.5 space-y-1 text-[11px] sm:text-xs text-slate-300">
-                  <p>• <strong className="text-emerald-300">1명 참여:</strong> 별도 게임 없이 <strong className="text-white">자동 우승</strong> (뽑기권 +5장 즉시 지급)</p>
+                  <p>• <strong className="text-emerald-300">1명 참여:</strong> 별도 게임 없이 <strong className="text-white">자동 우승</strong> (가챠권 +5장 즉시 지급)</p>
                   <p>• <strong className="text-amber-300">2명 참여:</strong> <strong className="text-white">가위바위보(✌️/✊/✋)</strong> 1:1 대결로 자동 전환! 비길 경우 최대 3회 데스매치 진행 (3회 모두 비기면 승자 없음)</p>
                   <p>• <strong className="text-cyan-300">3명 이상:</strong> 기존과 동일하게 <strong className="text-white">1~9 최저 단독 숫자 눈치게임</strong> 진행</p>
                   <p>• <strong className="text-fuchsia-300">사운드:</strong> 인원 마감 5초 카운트다운 음성 및 게임 진행 중 전용 BGM 재생</p>
@@ -406,13 +406,13 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
                 <p className="text-slate-200 text-xs sm:text-sm flex items-start gap-2">
                   <CalendarCheck className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                   <span>
-                    <strong className="text-amber-300">[출석보상]</strong> 시간이 매일 <strong className="text-white">오전 08:00~10:00 (1회) · 저녁 18:00~20:00 (1회) (KST)</strong>으로 개편되었습니다. 각 시간대별 1회씩 뽑기권 +3장을 수령할 수 있습니다.
+                    <strong className="text-amber-300">[출석보상]</strong> 시간이 매일 <strong className="text-white">오전 08:00~10:00 (1회) · 저녁 18:00~20:00 (1회) (KST)</strong>으로 개편되었습니다. 각 시간대별 1회씩 가챠권 +3장을 수령할 수 있습니다.
                   </span>
                 </p>
                 <p className="text-slate-300 text-xs sm:text-sm flex items-start gap-2">
                   <Sparkles className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
                   <span>
-                    식사배틀·뽑기·미니게임의 모든 확인·안내·입력 팝업에서 <strong className="text-white">Enter(확인) / Esc(취소)</strong> 키보드 단축키를 지원합니다.
+                    식사배틀·가챠·미니게임의 모든 확인·안내·입력 팝업에서 <strong className="text-white">Enter(확인) / Esc(취소)</strong> 키보드 단축키를 지원합니다.
                   </span>
                 </p>
                 <p className="text-emerald-300 text-xs sm:text-sm flex items-start gap-2">
@@ -424,7 +424,7 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
                 <p className="text-cyan-300 text-xs sm:text-sm flex items-start gap-2">
                   <Gamepad2 className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
                   <span>
-                    <strong className="text-white">UFO 뽑기 대개편:</strong> 3D 인형 5종 클래식 산더미 인형뽑기(36개 산더미 · 4방향 집게) 전환, 13종 뽑기판별 고유 물리·크레인·Bar 세팅, 뽑기판별 최근 로그 분리, [선택]/[랜덤] 이동, PC 확대 집중 모드 등 상세 변경 사항은 뽑기 페이지의 <strong>[UFO 공지]</strong>에서 확인하세요!
+                    <strong className="text-white">UFO 가챠 대개편:</strong> 3D 인형 5종 클래식 산더미 인형가챠(36개 산더미 · 4방향 집게) 전환, 13종 가챠판별 고유 물리·크레인·Bar 세팅, 가챠판별 최근 로그 분리, [선택]/[랜덤] 이동, PC 확대 집중 모드 등 상세 변경 사항은 가챠 페이지의 <strong>[UFO 공지]</strong>에서 확인하세요!
                   </span>
                 </p>
               </div>
@@ -499,7 +499,7 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
                   📌 261129 공지
                 </span>
                 <span className="text-xs sm:text-sm font-bold text-white truncate">
-                  BEST WINNER 점수순 정렬 · 출석보상 1일 1회 개편 · 캡슐토이 신규 뽑기
+                  BEST WINNER 점수순 정렬 · 출석보상 1일 1회 개편 · 캡슐토이 신규 가챠
                 </span>
               </div>
               <div className="flex items-center space-x-2 shrink-0">
@@ -523,7 +523,7 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
                 <p className="text-slate-200 text-xs sm:text-sm flex items-start gap-2">
                   <CalendarCheck className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
                   <span>
-                    <strong className="text-cyan-300">[출석보상]</strong> 시간이 <strong className="text-white">매일 00:00~23:59 (KST) 하루 1회</strong>로 단순 개편되었습니다. 보상은 그대로 <strong className="text-white">뽑기권 +3장</strong>이며, 출석 기록 확인 달력에서 <strong className="text-emerald-200">수령 시각</strong>까지 함께 표시됩니다.
+                    <strong className="text-cyan-300">[출석보상]</strong> 시간이 <strong className="text-white">매일 00:00~23:59 (KST) 하루 1회</strong>로 단순 개편되었습니다. 보상은 그대로 <strong className="text-white">가챠권 +3장</strong>이며, 출석 기록 확인 달력에서 <strong className="text-emerald-200">수령 시각</strong>까지 함께 표시됩니다.
                   </span>
                 </p>
                 <p className="text-slate-300 text-xs sm:text-sm flex items-start gap-2">
@@ -535,7 +535,7 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
                 <p className="text-fuchsia-300 text-xs sm:text-sm flex items-start gap-2">
                   <Dices className="w-4 h-4 text-fuchsia-400 shrink-0 mt-0.5" />
                   <span>
-                    <strong className="text-white">[뽑기] 캡슐토이(#15) 신규 오픈!</strong> 크레인 없이 레버만 돌려 뽑는 확률형 캡슐뽑기가 추가되었습니다. 포켓몬 밀판(#14)도 정상 복구되었고, UFO 크레인 조작감도 더 현실감 있게 다듬었습니다 — 자세한 내용은 뽑기 페이지의 <strong>[UFO 공지]</strong>에서 확인하세요!
+                    <strong className="text-white">[가챠] 캡슐토이(#15) 신규 오픈!</strong> 크레인 없이 레버만 돌려 뽑는 확률형 캡슐가챠가 추가되었습니다. 포켓몬 밀판(#14)도 정상 복구되었고, UFO 크레인 조작감도 더 현실감 있게 다듬었습니다 — 자세한 내용은 가챠 페이지의 <strong>[UFO 공지]</strong>에서 확인하세요!
                   </span>
                 </p>
               </div>

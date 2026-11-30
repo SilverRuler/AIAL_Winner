@@ -39,14 +39,14 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-black text-white flex items-center space-x-2">
-                <span>{isGacha ? 'UFO 뽑기 명예의 전당' : '먀미의 명예의 전당'}</span>
+                <span>{isGacha ? 'UFO 가챠 명예의 전당' : '먀미의 명예의 전당'}</span>
                 <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold">
-                  {isGacha ? '뽑기 랭킹' : 'WIN 랭킹'}
+                  {isGacha ? '가챠 랭킹' : 'WIN 랭킹'}
                 </span>
               </h2>
               <p className="text-[11px] text-slate-400">
                 {isGacha
-                  ? '멤버를 클릭하면 UFO 뽑기 SOL 리워드 신청 및 지급 현황을 확인할 수 있습니다.'
+                  ? '멤버를 클릭하면 UFO 가챠 SOL 리워드 신청 및 지급 현황을 확인할 수 있습니다.'
                   : '멤버를 클릭하면 솔라나(SOL) 리워드 지급 현황을 확인할 수 있습니다.'}
               </p>
             </div>
@@ -124,7 +124,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                       {stat.totalWins >= 3 && (
                         <span className="inline-flex items-center text-[10px] text-orange-400 font-semibold gap-0.5">
                           <Flame className="w-3 h-3 fill-orange-400" />
-                          {isGacha ? '뽑기 고수' : '미식가'}
+                          {isGacha ? '가챠 고수' : '미식가'}
                         </span>
                       )}
                       {isGacha && availSol > 0 && (

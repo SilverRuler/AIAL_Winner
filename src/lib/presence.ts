@@ -129,7 +129,7 @@ export function recordPresence(request: NextRequest, input: RecordPresenceInput)
     const map = getPresenceMap();
     const existing = map.get(ip);
 
-    // GachaLiveChat 등 보조 폴링이 최근 뽑기방 접속 정보를 덮어쓰지 않도록 보호
+    // GachaLiveChat 등 보조 폴링이 최근 가챠방 접속 정보를 덮어쓰지 않도록 보호
     if (
       existing &&
       input.preserveRecentGachaMs &&

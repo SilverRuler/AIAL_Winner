@@ -26,7 +26,7 @@ async function getActiveGachaPort(): Promise<number> {
 
 /**
  * GET /api/gacha/go?member=...&machine=...
- * 위너 사이트에서 뽑기하러 가기 클릭 시 현재 활성 포트(4000 Jolt / 4100 Rapier)로 즉시 리다이렉션
+ * 위너 사이트에서 가챠하러 가기 클릭 시 현재 활성 포트(4000 Jolt / 4100 Rapier)로 즉시 리다이렉션
  */
 export async function GET(request: NextRequest) {
   const port = await getActiveGachaPort();

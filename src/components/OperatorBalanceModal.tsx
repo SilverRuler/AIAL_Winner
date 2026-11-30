@@ -287,7 +287,7 @@ export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOp
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-400">뽑기 신청 가능 리워드</span>
+                      <span className="text-slate-400">가챠 신청 가능 리워드</span>
                       <span className="font-mono font-bold text-amber-300">
                         -{data.rewardLiability.gachaPendingSol.toFixed(4)} SOL
                       </span>

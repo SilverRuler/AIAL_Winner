@@ -248,7 +248,7 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
             <div>
               <h2 className="text-base sm:text-lg font-black text-white">일일 출석보상</h2>
               <p className="text-[11px] text-slate-400">
-                매일 00:00~23:59 접속 시 뽑기권 +3장! (하루 1회)
+                매일 00:00~23:59 접속 시 가챠권 +3장! (하루 1회)
               </p>
             </div>
           </div>
@@ -296,7 +296,7 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
             <div className="text-xs font-black text-emerald-300 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
               <span>
-                {liveInfo.activeWindowLabel} 진행 중! 닉네임 선택 후 뽑기권 +3장을 받으세요.
+                {liveInfo.activeWindowLabel} 진행 중! 닉네임 선택 후 가챠권 +3장을 받으세요.
               </span>
             </div>
           </div>
@@ -385,7 +385,7 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({ isOpen, onClos
             ) : (
               <>
                 <Ticket className="w-4 h-4" />
-                <span>🎁 {selectedMember}님 보상 받기 (뽑기권 +3장)</span>
+                <span>🎁 {selectedMember}님 보상 받기 (가챠권 +3장)</span>
               </>
             )}
           </button>

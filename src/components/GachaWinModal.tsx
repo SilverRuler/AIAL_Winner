@@ -86,7 +86,7 @@ export const GachaWinModal: React.FC<GachaWinModalProps> = ({
           <div className="space-y-2">
             <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[11px] font-black">
               <Sparkles className="w-3 h-3" />
-              <span>UFO 뽑기 당첨!</span>
+              <span>UFO 가챠 당첨!</span>
             </div>
 
             <h2 className="text-lg sm:text-xl font-black text-white leading-snug">
@@ -104,7 +104,7 @@ export const GachaWinModal: React.FC<GachaWinModalProps> = ({
 
             {refundedTickets > 0 && (
               <div className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-xs font-bold text-emerald-300">
-                🎟️ 연속 뽑기 조기 당첨으로 남은 뽑기권 {refundedTickets}장이 정상 반환되었습니다!
+                🎟️ 연속 가챠 조기 당첨으로 남은 가챠권 {refundedTickets}장이 정상 반환되었습니다!
               </div>
             )}
 

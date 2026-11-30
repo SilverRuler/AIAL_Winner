@@ -285,7 +285,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
               </div>
               {isOwner && !hasSavedAdminSession && (
                 <p className="text-[11px] text-slate-400 leading-relaxed px-1">
-                  삭제 후에도 해당 타임대가 마감 전이라면 다시 등록할 수 있습니다. (뽑기권은 타임당 최초 1회만 지급됩니다.)
+                  삭제 후에도 해당 타임대가 마감 전이라면 다시 등록할 수 있습니다. (가챠권은 타임당 최초 1회만 지급됩니다.)
                 </p>
               )}
             </div>

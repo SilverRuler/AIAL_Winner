@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
 
     const { token: teleToken, chatId: teleChatId } = getTelegramConfig();
     const telegramText =
-      `🎰 <b>[AIAL Winner] UFO 뽑기 당첨 리워드 신청!</b>\n` +
+      `🎰 <b>[AIAL Winner] UFO 가챠 당첨 리워드 신청!</b>\n` +
       `━━━━━━━━━━━━━━━━━━\n` +
       `👤 <b>당첨 멤버:</b> <b>${member}</b>\n` +
       `📦 <b>획득 상자:</b> ${winDoc.boxLabel || 'SOL 캡슐'}\n` +

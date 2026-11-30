@@ -3,7 +3,7 @@ import { getDatabase } from '@/lib/mongodb';
 import { GachaWinRecord } from '@/types/gacha';
 import { getAllMemberTicketBalances, getGachaMachineOps, getTelegramConfig, recordGachaLog } from '@/lib/gachaServer';
 
-// 777 슬롯머신 전용 심볼/확률/보상 테이블 (레버 1회당 뽑기권 1장 소모)
+// 777 슬롯머신 전용 심볼/확률/보상 테이블 (레버 1회당 가챠권 1장 소모)
 const SLOT_WIN_RATE = 0.12; // 3개 일치(잭팟) 전체 확률 12%
 const SLOT_SYMBOLS = [
   { key: 'cherry', label: '🍒', weight: 30, reward: 0.003 },
@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
     const machineOps = await getGachaMachineOps(db);
     if (machineOps.suspended) {
       return NextResponse.json(
-        { success: false, suspended: true, message: '현재 뽑기 전체가 운영 중단(점검중) 상태입니다.' },
+        { success: false, suspended: true, message: '현재 가챠 전체가 운영 중단(점검중) 상태입니다.' },
         { status: 503 }
       );
     }
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 뽑기권 원자적 차감 (레버 1회당 1장, 보유 수량 초과 요청 원천 차단)
+    // 가챠권 원자적 차감 (레버 1회당 1장, 보유 수량 초과 요청 원천 차단)
     const ticketRes = await db.collection('gacha_tickets').findOneAndUpdate(
       { _id: member as any, tickets: { $gte: 1 } },
       { $inc: { tickets: -1, totalPlayed: 1 }, $set: { updatedAt: now } },
@@ -69,8 +69,8 @@ export async function POST(request: NextRequest) {
           success: false,
           message:
             curTickets === 0
-              ? `${member}님의 보유 뽑기권이 없습니다. 식사 사진을 등록하면 뽑기권이 지급됩니다!`
-              : `${member}님의 보유 뽑기권이 부족합니다.`,
+              ? `${member}님의 보유 가챠권이 없습니다. 식사 사진을 등록하면 가챠권이 지급됩니다!`
+              : `${member}님의 보유 가챠권이 부족합니다.`,
         },
         { status: 400 }
       );

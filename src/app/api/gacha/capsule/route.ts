@@ -4,7 +4,7 @@ import { GachaWinRecord } from '@/types/gacha';
 import { getMachineDocId, getMachineLabel, isCapsuleSlot, normalizeMachineIndex } from '@/constants/gacha';
 import { getAllMemberTicketBalances, getGachaMachineOps, getTelegramConfig, recordGachaLog } from '@/lib/gachaServer';
 
-// 캡슐토이(#15) 전용 뽑기권 소모량별 당첨 확률
+// 캡슐토이(#15) 전용 가챠권 소모량별 당첨 확률
 const CAPSULE_WIN_RATES: Record<number, number> = { 1: 10, 2: 25, 3: 40 };
 const CAPSULE_REWARD_AMOUNT = 0.005;
 
@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, message: '멤버 정보가 필요합니다.' }, { status: 400 });
     }
     if (!isCapsuleSlot(machineIndex)) {
-      return NextResponse.json({ success: false, message: '캡슐토이 전용 뽑기판이 아닙니다.' }, { status: 400 });
+      return NextResponse.json({ success: false, message: '캡슐토이 전용 가챠판이 아닙니다.' }, { status: 400 });
     }
 
     const db = await getDatabase();
@@ -40,12 +40,12 @@ export async function POST(request: NextRequest) {
     const machineOps = await getGachaMachineOps(db);
     if (machineOps.suspended || (machineOps.suspendedMachines || []).includes(machineIndex)) {
       return NextResponse.json(
-        { success: false, suspended: true, message: '현재 캡슐토이 뽑기판이 운영 중단(점검중) 상태입니다.' },
+        { success: false, suspended: true, message: '현재 캡슐토이 가챠판이 운영 중단(점검중) 상태입니다.' },
         { status: 503 }
       );
     }
 
-    // 뽑기권 원자적 차감 (보유 수량 초과 요청 원천 차단)
+    // 가챠권 원자적 차감 (보유 수량 초과 요청 원천 차단)
     const ticketRes = await db.collection('gacha_tickets').findOneAndUpdate(
       { _id: member as any, tickets: { $gte: ticketsUsed } },
       { $inc: { tickets: -ticketsUsed, totalPlayed: 1 }, $set: { updatedAt: now } },
@@ -60,8 +60,8 @@ export async function POST(request: NextRequest) {
           success: false,
           message:
             curTickets === 0
-              ? `${member}님의 보유 뽑기권이 없습니다. 식사 사진을 등록하면 뽑기권이 지급됩니다!`
-              : `${member}님의 보유 뽑기권(${curTickets}장)보다 많은 ${ticketsUsed}장은 사용할 수 없습니다.`,
+              ? `${member}님의 보유 가챠권이 없습니다. 식사 사진을 등록하면 가챠권이 지급됩니다!`
+              : `${member}님의 보유 가챠권(${curTickets}장)보다 많은 ${ticketsUsed}장은 사용할 수 없습니다.`,
         },
         { status: 400 }
       );
@@ -96,8 +96,8 @@ export async function POST(request: NextRequest) {
     }
 
     const actionSummary = won
-      ? `🎁 [${machineIndex + 1}번 뽑기판] ${member}님이 캡슐토이에서 ${prize.name} 당첨! (뽑기권 ${ticketsUsed}장 사용, ${winRate}% 확률)`
-      : `[${machineIndex + 1}번 뽑기판] ${member}님이 캡슐토이 도전 - 꽝 (뽑기권 ${ticketsUsed}장 사용, ${winRate}% 확률)`;
+      ? `🎁 [${machineIndex + 1}번 가챠판] ${member}님이 캡슐토이에서 ${prize.name} 당첨! (가챠권 ${ticketsUsed}장 사용, ${winRate}% 확률)`
+      : `[${machineIndex + 1}번 가챠판] ${member}님이 캡슐토이 도전 - 꽝 (가챠권 ${ticketsUsed}장 사용, ${winRate}% 확률)`;
 
     await recordGachaLog(db, {
       type: 'capsule',
@@ -116,7 +116,7 @@ export async function POST(request: NextRequest) {
           `━━━━━━━━━━━━━━━━━━\n` +
           `👤 <b>당첨 멤버:</b> <b>${member}</b>\n` +
           `🎁 <b>획득 상품:</b> ${prize.name} 캡슐 (${CAPSULE_REWARD_AMOUNT} SOL)\n` +
-          `🎟️ <b>사용 뽑기권:</b> ${ticketsUsed}장 (확률 ${winRate}%)\n` +
+          `🎟️ <b>사용 가챠권:</b> ${ticketsUsed}장 (확률 ${winRate}%)\n` +
           `⏰ <b>당첨 일시:</b> ${kstDate} (KST)\n` +
           `━━━━━━━━━━━━━━━━━━`;
         const teleResp = await fetch(`https://api.telegram.org/bot${teleToken}/sendMessage`, {

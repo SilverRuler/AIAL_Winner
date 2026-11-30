@@ -18,7 +18,7 @@ import {
   Edit2,
 } from 'lucide-react';
 import { MealEntry, MealComment, Member } from '@/types/meal';
-import { MEMBERS, LEGACY_MEMBERS, getMemberInfo, isLegacyEvaluation } from '@/constants/members';
+import { MEMBERS, LEGACY_MEMBERS, getMemberInfo, isLegacyEvaluation, checkCanRegisterMeal } from '@/constants/members';
 import { maskIp } from '@/lib/ip';
 
 interface MealDetailModalProps {
@@ -300,28 +300,42 @@ export const MealDetailModal: React.FC<MealDetailModalProps> = ({
           </div>
 
           <div className="flex items-center space-x-1.5 shrink-0">
-            {(meal.isMine || isAdmin) && onEditMeal && (
-              <button
-                type="button"
-                onClick={() => onEditMeal(meal)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-[11px] font-bold transition-colors cursor-pointer"
-                title={meal.isMine ? '내 게시글 수정' : '게시글 수정'}
-              >
-                <Edit2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">수정</span>
-              </button>
-            )}
-            {(meal.isMine || isAdmin) && onDeleteMeal && (
-              <button
-                type="button"
-                onClick={() => onDeleteMeal(meal)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 hover:text-rose-200 text-[11px] font-bold transition-colors cursor-pointer"
-                title={meal.isMine ? '내 게시글 삭제' : '게시글 삭제'}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">삭제</span>
-              </button>
-            )}
+            {/* 본인 글은 해당 타임대가 아직 진행 중일 때만 수정/삭제 가능 (관리자는 항상 예외) */}
+            {(() => {
+              const slotStillOpen = isAdmin || checkCanRegisterMeal(meal.date, meal.slot).canRegister;
+              const canManage = isAdmin || (meal.isMine && slotStillOpen);
+              return (
+                <>
+                  {canManage && onEditMeal && (
+                    <button
+                      type="button"
+                      onClick={() => onEditMeal(meal)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-[11px] font-bold transition-colors cursor-pointer"
+                      title={meal.isMine ? '내 게시글 수정' : '게시글 수정'}
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">수정</span>
+                    </button>
+                  )}
+                  {canManage && onDeleteMeal && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteMeal(meal)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 hover:text-rose-200 text-[11px] font-bold transition-colors cursor-pointer"
+                      title={meal.isMine ? '내 게시글 삭제' : '게시글 삭제'}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">삭제</span>
+                    </button>
+                  )}
+                  {!isAdmin && meal.isMine && !slotStillOpen && (
+                    <span className="text-[10px] text-slate-500 italic">
+                      타임대 마감 · 수정/삭제 불가
+                    </span>
+                  )}
+                </>
+              );
+            })()}
             <button
               onClick={onClose}
               className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"

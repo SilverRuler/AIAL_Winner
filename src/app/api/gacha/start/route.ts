@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
 
     if (!Number.isInteger(rawPlayCount) || rawPlayCount < 1 || rawPlayCount > 100) {
       return NextResponse.json(
-        { success: false, message: '올바른 뽑기 횟수(1회 이상 정수)를 입력해주세요.' },
+        { success: false, message: '올바른 가챠 횟수(1회 이상 정수)를 입력해주세요.' },
         { status: 400 }
       );
     }
@@ -73,7 +73,7 @@ export async function POST(request: NextRequest) {
           success: false,
           suspended: true,
           serverNow: now,
-          message: `[${machineIndex + 1}번 뽑기판] ${machineLabel}은(는) 현재 운영 중단(점검중) 상태입니다. 다른 뽑기판을 이용해주세요!`,
+          message: `[${machineIndex + 1}번 가챠판] ${machineLabel}은(는) 현재 운영 중단(점검중) 상태입니다. 다른 가챠판을 이용해주세요!`,
         },
         { status: 503 }
       );
@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
           success: false,
           resetLockdown: true,
           serverNow: now,
-          message: `${remain}초 뒤에 정기 뽑기 리셋(${nextReset.nextResetLabel})이 진행되어 잠시 잠금 상태입니다. 리셋 직후 다시 시도해주세요!`,
+          message: `${remain}초 뒤에 정기 가챠 리셋(${nextReset.nextResetLabel})이 진행되어 잠시 잠금 상태입니다. 리셋 직후 다시 시도해주세요!`,
         },
         { status: 423 }
       );
@@ -99,7 +99,7 @@ export async function POST(request: NextRequest) {
           success: false,
           lockedBy: machine.lock.member,
           serverNow: now,
-          message: `현재 ${machine.lock.member}님이 [${machineIndex + 1}번 뽑기판] 크레인을 조작 중입니다. 다른 뽑기판을 이용하거나 잠시만 기다려주세요!`,
+          message: `현재 ${machine.lock.member}님이 [${machineIndex + 1}번 가챠판] 크레인을 조작 중입니다. 다른 가챠판을 이용하거나 잠시만 기다려주세요!`,
         },
         { status: 409 }
       );
@@ -109,13 +109,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          message: `[${machineIndex + 1}번 뽑기판] ${machineLabel}은(는) 현재 품절 상태입니다. 다른 뽑기판으로 이동하거나 리필을 기다려주세요!`,
+          message: `[${machineIndex + 1}번 가챠판] ${machineLabel}은(는) 현재 품절 상태입니다. 다른 가챠판으로 이동하거나 리필을 기다려주세요!`,
         },
         { status: 400 }
       );
     }
 
-    // 2. 뽑기권 playCount장 원자적 차감 (보유 수량 초과 요청 원천 차단)
+    // 2. 가챠권 playCount장 원자적 차감 (보유 수량 초과 요청 원천 차단)
     const ticketRes = await db.collection('gacha_tickets').findOneAndUpdate(
       { _id: member as any, tickets: { $gte: playCount } },
       {
@@ -135,8 +135,8 @@ export async function POST(request: NextRequest) {
           success: false,
           message:
             curTickets === 0
-              ? `${member}님의 보유 뽑기권이 없습니다. 식사 사진을 등록하면 뽑기권 5장이 지급됩니다!`
-              : `${member}님의 보유 뽑기권(${curTickets}장)보다 많은 ${playCount}회는 진행할 수 없습니다.`,
+              ? `${member}님의 보유 가챠권이 없습니다. 식사 사진을 등록하면 가챠권 5장이 지급됩니다!`
+              : `${member}님의 보유 가챠권(${curTickets}장)보다 많은 ${playCount}회는 진행할 수 없습니다.`,
         },
         { status: 400 }
       );
@@ -190,7 +190,7 @@ export async function POST(request: NextRequest) {
           success: false,
           lockedBy: currentOwner,
           serverNow: Date.now(),
-          message: `현재 ${currentOwner}님이 [${machineIndex + 1}번 뽑기판]을 진행 중입니다. 잠시만 기다려주세요!`,
+          message: `현재 ${currentOwner}님이 [${machineIndex + 1}번 가챠판]을 진행 중입니다. 잠시만 기다려주세요!`,
         },
         { status: 409 }
       );
@@ -204,8 +204,8 @@ export async function POST(request: NextRequest) {
       bonusPlays > 0
         ? `🔥 [${machineIndex + 1}번 ${machineLabel}] ${member}님이 연속 ${playCount}가챠 시작! (+${bonusPlays}회 보너스 → 총 ${totalPlays}회)`
         : totalPlays > 1
-        ? `🕹️ [${machineIndex + 1}번 ${machineLabel}] ${member}님이 ${totalPlays}회 연속 뽑기를 시작했습니다.`
-        : `🕹️ [${machineIndex + 1}번 ${machineLabel}] ${member}님이 뽑기 1회를 시작했습니다.`;
+        ? `🕹️ [${machineIndex + 1}번 ${machineLabel}] ${member}님이 ${totalPlays}회 연속 가챠를 시작했습니다.`
+        : `🕹️ [${machineIndex + 1}번 ${machineLabel}] ${member}님이 가챠 1회를 시작했습니다.`;
 
     await recordGachaLog(db, {
       type: 'start',
@@ -241,7 +241,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error('Failed to start gacha turn:', error);
     return NextResponse.json(
-      { success: false, message: '뽑기 시작 중 오류가 발생했습니다.', error: error.message },
+      { success: false, message: '가챠 시작 중 오류가 발생했습니다.', error: error.message },
       { status: 500 }
     );
   }

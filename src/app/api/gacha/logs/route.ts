@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
   } catch (error: any) {
     console.error('Failed to get gacha logs:', error);
     return NextResponse.json(
-      { success: false, message: '뽑기 최근 상황 로그 조회 실패', error: error.message },
+      { success: false, message: '가챠 최근 상황 로그 조회 실패', error: error.message },
       { status: 500 }
     );
   }

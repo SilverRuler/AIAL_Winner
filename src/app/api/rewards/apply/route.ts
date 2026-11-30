@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
       .sort({ createdAt: -1 })
       .toArray();
 
-    // 전체 멤버별 기신청 차감 승수, 푼 퀴즈 ID, 뽑기권 교환 차감 승수 집계 (반려 rejected 건 제외)
+    // 전체 멤버별 기신청 차감 승수, 푼 퀴즈 ID, 가챠권 교환 차감 승수 집계 (반려 rejected 건 제외)
     const [allValidApps, allExchanges] = await Promise.all([
       db
         .collection('reward_applications')
@@ -146,7 +146,7 @@ export async function POST(request: NextRequest) {
 
     const actualWins = winMeals.length;
 
-    // 2. 해당 유저의 기존 리워드 신청 차감 승수(usedWins) 및 뽑기권 교환 차감 승수(exchangedWins) 집계
+    // 2. 해당 유저의 기존 리워드 신청 차감 승수(usedWins) 및 가챠권 교환 차감 승수(exchangedWins) 집계
     const [existingApps, existingExchanges] = await Promise.all([
       db
         .collection('reward_applications')
@@ -164,12 +164,12 @@ export async function POST(request: NextRequest) {
       0
     );
 
-    // 3. 남은 신청 가능 승수(availableWins) 계산 (총 승수는 유지, 기신청 + 뽑기권 교환 차감; 음수 가능)
+    // 3. 남은 신청 가능 승수(availableWins) 계산 (총 승수는 유지, 기신청 + 가챠권 교환 차감; 음수 가능)
     const availableWins = actualWins - usedWins - exchangedWins;
     const maxAllowedWins = availableWins >= 5 ? Math.floor(availableWins / 5) * 5 : 0;
 
     if (availableWins < 5) {
-      const exNote = exchangedWins > 0 ? `, 뽑기권과 승수 교환 ${exchangedWins}회 차감` : '';
+      const exNote = exchangedWins > 0 ? `, 가챠권과 승수 교환 ${exchangedWins}회 차감` : '';
       return NextResponse.json(
         {
           success: false,
@@ -180,7 +180,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (parsedWins > maxAllowedWins) {
-      const exNote = exchangedWins > 0 ? `, 뽑기권 교환 ${exchangedWins}회 차감` : '';
+      const exNote = exchangedWins > 0 ? `, 가챠권 교환 ${exchangedWins}회 차감` : '';
       return NextResponse.json(
         {
           success: false,

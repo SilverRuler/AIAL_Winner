@@ -140,7 +140,7 @@ export const Header: React.FC<HeaderProps> = ({
                         onOpenAttendance();
                       }}
                       className="inline-flex items-center space-x-1 px-1.5 sm:px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-200 hover:bg-amber-500/30 border border-amber-400/50 text-[10px] sm:text-xs font-black transition-all cursor-pointer shrink-0 shadow-sm shadow-amber-900/30"
-                      title="출석보상 받기 (매일 00:00~23:59 KST · 하루 1회 · 뽑기권 +3)"
+                      title="출석보상 받기 (매일 00:00~23:59 KST · 하루 1회 · 가챠권 +3)"
                     >
                       <CalendarCheck className="w-3 h-3 text-amber-300" />
                       <span className="sm:hidden">출석</span>
@@ -288,7 +288,7 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="hidden sm:inline">잔고</span>
             </button>
 
-            {/* 5) 실시간 눈치 미니게임 (4500 포트 · 뽑기게임 바로 왼쪽) */}
+            {/* 5) 실시간 눈치 미니게임 (4500 포트 · 가챠게임 바로 왼쪽) */}
             <button
               type="button"
               onClick={() => {
@@ -298,14 +298,14 @@ export const Header: React.FC<HeaderProps> = ({
                 window.location.href = `http://oci2.silverruler.xyz:4500${qs}`;
               }}
               className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-fuchsia-500/20 to-pink-600/25 border border-fuchsia-400/60 text-fuchsia-200 hover:text-white hover:from-fuchsia-500/35 hover:to-pink-600/40 transition-all text-[11px] sm:text-sm font-black shrink-0 shadow-sm shadow-fuchsia-900/40 cursor-pointer"
-              title="실시간 눈치 미니게임 (매일 14:00~14:03 · 단독 우승 시 뽑기권 +5장)"
+              title="실시간 눈치 미니게임 (매일 14:00~14:03 · 단독 우승 시 가챠권 +5장)"
             >
               <Dices className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-fuchsia-300" />
               <span className="sm:hidden">미니</span>
               <span className="hidden sm:inline">미니게임</span>
             </button>
 
-            {/* 6) UFO 뽑기게임 버튼 (서버 설정에 따라 4000 Jolt / 4100 Rapier 즉시 스위칭 리다이렉션) */}
+            {/* 6) UFO 가챠게임 버튼 (서버 설정에 따라 4000 Jolt / 4100 Rapier 즉시 스위칭 리다이렉션) */}
             <button
               type="button"
               onClick={() => {
@@ -319,11 +319,11 @@ export const Header: React.FC<HeaderProps> = ({
                 window.location.href = `/api/gacha/go${qs ? `?${qs}` : ''}`;
               }}
               className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-cyan-500/20 to-blue-600/25 border border-cyan-400/60 text-cyan-200 hover:text-white hover:from-cyan-500/35 hover:to-blue-600/40 transition-all text-[11px] sm:text-sm font-black shrink-0 shadow-sm shadow-cyan-900/40 cursor-pointer"
-              title="3D UFO 브릿지 뽑기하러 가기"
+              title="3D UFO 브릿지 가챠하러 가기"
             >
               <Gamepad2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-300" />
-              <span className="sm:hidden">뽑기</span>
-              <span className="hidden sm:inline">뽑기게임</span>
+              <span className="sm:hidden">가챠</span>
+              <span className="hidden sm:inline">가챠게임</span>
             </button>
 
             {/* 7) 식사 등록 */}

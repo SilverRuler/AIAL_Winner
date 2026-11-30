@@ -121,7 +121,7 @@ export default function GachaPage() {
   const [activeWinModal, setActiveWinModal] = useState<GachaWinRecord | null>(null);
   const [activeWinRefundedTickets, setActiveWinRefundedTickets] = useState<number>(0);
 
-  // /gacha 직접 접속 시에도 현재 활성 3D 뽑기 서버(4000/4100)로 자동 리다이렉션
+  // /gacha 직접 접속 시에도 현재 활성 3D 가챠 서버(4000/4100)로 자동 리다이렉션
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const savedMem = localStorage.getItem('aial_gacha_member') || '';
@@ -330,7 +330,7 @@ export default function GachaPage() {
   const handleOpenStartModal = () => {
     if (isStarting || isFinishing || activeTurnId || lockedByOther) return;
     if (selectedBalance.tickets < 1) {
-      setStatusMessage(`${selectedMember}님의 보유 뽑기권이 부족합니다.`);
+      setStatusMessage(`${selectedMember}님의 보유 가챠권이 부족합니다.`);
       return;
     }
     setStartPlayInput('1');
@@ -346,11 +346,11 @@ export default function GachaPage() {
       return;
     }
     if (requestedPlayCount > maxTickets) {
-      setStartModalError(`보유 뽑기권(${maxTickets}장)을 초과하여 입력할 수 없습니다.`);
+      setStartModalError(`보유 가챠권(${maxTickets}장)을 초과하여 입력할 수 없습니다.`);
       return;
     }
 
-    // 연속 2회 이상 뽑기 시도 시 브라우저 이탈 무효/티켓 미반환 경고 팝업 노출
+    // 연속 2회 이상 가챠 시도 시 브라우저 이탈 무효/티켓 미반환 경고 팝업 노출
     if (requestedPlayCount >= 2 && !confirmedMultiWarning) {
       setPendingMultiPlayCount(requestedPlayCount);
       return;
@@ -372,8 +372,8 @@ export default function GachaPage() {
       });
       const data = await resp.json();
       if (!resp.ok || !data.success) {
-        setStartModalError(data.message || '뽑기를 시작할 수 없습니다.');
-        setStatusMessage(data.message || '뽑기를 시작할 수 없습니다.');
+        setStartModalError(data.message || '가챠를 시작할 수 없습니다.');
+        setStatusMessage(data.message || '가챠를 시작할 수 없습니다.');
         await fetchState();
         return;
       }
@@ -395,11 +395,11 @@ export default function GachaPage() {
           `🔥 ${selectedMember}님 연속 ${requestedPlayCount}가챠 시작! (+${bonus}회 무료 보너스 → 총 ${total}회 연속 플레이)`
         );
       } else if (total > 1) {
-        setStatusMessage(`🕹️ ${selectedMember}님 ${total}회 연속 뽑기를 시작합니다!`);
+        setStatusMessage(`🕹️ ${selectedMember}님 ${total}회 연속 가챠를 시작합니다!`);
       }
     } catch (err: any) {
-      setStartModalError(err.message || '뽑기 시작 오류');
-      setStatusMessage(err.message || '뽑기 시작 오류');
+      setStartModalError(err.message || '가챠 시작 오류');
+      setStatusMessage(err.message || '가챠 시작 오류');
     } finally {
       setIsStarting(false);
     }
@@ -440,7 +440,7 @@ export default function GachaPage() {
             setActiveWinRefundedTickets(Number(data.refundedTickets) || 0);
             const refundText =
               data.refundedTickets > 0
-                ? ` (조기 당첨으로 미사용 뽑기권 ${data.refundedTickets}장 자동 반환)`
+                ? ` (조기 당첨으로 미사용 가챠권 ${data.refundedTickets}장 자동 반환)`
                 : '';
             setStatusMessage(
               `🎉 축하합니다! ${selectedMember}님이 ${data.wonRecords.map((w: GachaWinRecord) => w.boxLabel).join(', ')}을 뽑았습니다!${refundText}`
@@ -459,7 +459,7 @@ export default function GachaPage() {
             });
             if (!hasWon) {
               setStatusMessage(
-                `🔥 연속 뽑기 ${data.nextShotIndex}/${total}회차 진행 중!${
+                `🔥 연속 가챠 ${data.nextShotIndex}/${total}회차 진행 중!${
                   bonus > 0 && data.nextShotIndex > total - bonus ? ' (🎁 보너스 무료 회차!)' : ''
                 }`
               );
@@ -498,10 +498,10 @@ export default function GachaPage() {
     const curEmpty = (machine?.items?.length ?? 0) === 0;
     const label = getMachineLabel(selectedMachineIndex);
     if (!curEmpty) {
-      setStatusMessage(`[${selectedMachineIndex + 1}번 뽑기판] ${label}은(는) 이미 상품이 채워져 있습니다.`);
+      setStatusMessage(`[${selectedMachineIndex + 1}번 가챠판] ${label}은(는) 이미 상품이 채워져 있습니다.`);
       return;
     }
-    if (!confirm(`[${selectedMachineIndex + 1}번 뽑기판] ${label}을(를) 새로 리필하시겠습니까?`)) return;
+    if (!confirm(`[${selectedMachineIndex + 1}번 가챠판] ${label}을(를) 새로 리필하시겠습니까?`)) return;
     try {
       setIsRefilling(true);
       const { adminId, adminPw } = getAdminCreds();
@@ -524,7 +524,7 @@ export default function GachaPage() {
         if (Array.isArray(data.machines)) setMachines(data.machines);
         else if (data.machine) updateMachineAt(selectedMachineIndex, data.machine);
         setActiveTurnId(null);
-        setStatusMessage(data.message || `📦 [${selectedMachineIndex + 1}번 뽑기판] 리필이 완료되었습니다.`);
+        setStatusMessage(data.message || `📦 [${selectedMachineIndex + 1}번 가챠판] 리필이 완료되었습니다.`);
       } else {
         setStatusMessage(data.message || '리필 실패');
       }
@@ -536,12 +536,12 @@ export default function GachaPage() {
   const handleAdminReset = async () => {
     const currentCount = machine?.items?.length ?? 0;
     if (currentCount === 0) {
-      setStatusMessage('현재 뽑기판에 남은 상품이 없습니다. [뽑기판 리필] 버튼을 눌러주세요.');
+      setStatusMessage('현재 가챠판에 남은 상품이 없습니다. [가챠판 리필] 버튼을 눌러주세요.');
       return;
     }
     if (
       !confirm(
-        `[${selectedMachineIndex + 1}번 뽑기판] ${getMachineLabel(selectedMachineIndex)}을(를) 중앙 정위치로 되돌리시겠습니까?`
+        `[${selectedMachineIndex + 1}번 가챠판] ${getMachineLabel(selectedMachineIndex)}을(를) 중앙 정위치로 되돌리시겠습니까?`
       )
     )
       return;
@@ -566,7 +566,7 @@ export default function GachaPage() {
         if (Array.isArray(data.machines)) setMachines(data.machines);
         else if (data.machine) updateMachineAt(selectedMachineIndex, data.machine);
         setActiveTurnId(null);
-        setStatusMessage(data.message || '🔄 현재 뽑기판 상품을 중앙 정위치로 재정렬했습니다.');
+        setStatusMessage(data.message || '🔄 현재 가챠판 상품을 중앙 정위치로 재정렬했습니다.');
       } else {
         setStatusMessage(data.message || '재정렬 실패');
       }
@@ -585,15 +585,15 @@ export default function GachaPage() {
 
     if (availableMealWins < 1) {
       setStatusMessage(
-        `${selectedMember}님의 신청 가능 리워드 WIN은 ${availableMealWins}WIN으로 뽑기권 교환이 불가능합니다. (1WIN 이상 필요)`
+        `${selectedMember}님의 신청 가능 리워드 WIN은 ${availableMealWins}WIN으로 가챠권 교환이 불가능합니다. (1WIN 이상 필요)`
       );
       return;
     }
 
     const ok = confirm(
-      `[${selectedMember}] 식사배틀 신청 가능 리워드 승점 1WIN을 소모하여 뽑기권 5장으로 교환하시겠습니까?\n\n` +
+      `[${selectedMember}] 식사배틀 신청 가능 리워드 승점 1WIN을 소모하여 가챠권 5장으로 교환하시겠습니까?\n\n` +
         `• 식사배틀 총 승수(${actualWins}WIN) 표시는 그대로 유지됩니다.\n` +
-        `• 신청 가능 리워드 WIN이 ${availableMealWins}WIN → ${availAfter}WIN으로 1 차감됩니다. (뽑기권과 승수 교환 ${exchangedWins + 1}회 차감)`
+        `• 신청 가능 리워드 WIN이 ${availableMealWins}WIN → ${availAfter}WIN으로 1 차감됩니다. (가챠권과 승수 교환 ${exchangedWins + 1}회 차감)`
     );
     if (!ok) return;
 
@@ -627,7 +627,7 @@ export default function GachaPage() {
     if (isExchangingSol || activeTurnId) return;
     if (maxSolExchangeTickets < 1) {
       setStatusMessage(
-        `${selectedMember}님의 신청 가능 뽑기 리워드(${myAvailableGachaSol} SOL)가 부족합니다. (0.001 SOL당 뽑기권 1장)`
+        `${selectedMember}님의 신청 가능 가챠 리워드(${myAvailableGachaSol} SOL)가 부족합니다. (0.001 SOL당 가챠권 1장)`
       );
       return;
     }
@@ -662,12 +662,12 @@ export default function GachaPage() {
         setStatusMessage(data.message);
         await fetchState();
       } else {
-        setSolExchangeError(data.message || '뽑기 리워드 교환 실패');
-        setStatusMessage(data.message || '뽑기 리워드 교환 실패');
+        setSolExchangeError(data.message || '가챠 리워드 교환 실패');
+        setStatusMessage(data.message || '가챠 리워드 교환 실패');
       }
     } catch {
-      setSolExchangeError('뽑기 리워드 교환 중 오류가 발생했습니다.');
-      setStatusMessage('뽑기 리워드 교환 중 오류가 발생했습니다.');
+      setSolExchangeError('가챠 리워드 교환 중 오류가 발생했습니다.');
+      setStatusMessage('가챠 리워드 교환 중 오류가 발생했습니다.');
     } finally {
       setIsExchangingSol(false);
     }
@@ -722,7 +722,7 @@ export default function GachaPage() {
             <div>
               <h1 className="text-sm sm:text-lg font-black text-white flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-cyan-400" />
-                <span>UFO 브릿지 뽑기 (SOL 리워드)</span>
+                <span>UFO 브릿지 가챠 (SOL 리워드)</span>
               </h1>
               <p className="text-[10px] sm:text-xs text-slate-400">
                 12인 공유 릴레이 크레인 · Bar 사이로 상자를 통과시키면 <strong className="text-amber-300">0.003 ~ 0.01 SOL</strong> 당첨!
@@ -736,7 +736,7 @@ export default function GachaPage() {
               type="button"
               onClick={() => setIsLeaderboardOpen(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/20 to-orange-500/20 hover:from-amber-500/30 hover:to-orange-500/30 border border-amber-400/50 text-amber-300 hover:text-amber-200 text-xs font-black transition-all shadow-sm cursor-pointer"
-              title="UFO 뽑기 명예의 전당 및 리워드(SOL) 신청"
+              title="UFO 가챠 명예의 전당 및 리워드(SOL) 신청"
             >
               <Trophy className="w-3.5 h-3.5 text-amber-400" />
               <span>명예의 전당</span>
@@ -746,7 +746,7 @@ export default function GachaPage() {
               type="button"
               onClick={() => setIsUfoNoticeOpen(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-300 hover:text-cyan-200 text-xs font-black transition-all shadow-sm cursor-pointer"
-              title="UFO 뽑기 공지사항 보기"
+              title="UFO 가챠 공지사항 보기"
             >
               <Megaphone className="w-3.5 h-3.5 text-cyan-400" />
               <span>UFO 공지</span>
@@ -759,7 +759,7 @@ export default function GachaPage() {
                   onClick={() => handleAdminGrantTicket(1)}
                   disabled={isGranting}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-bold cursor-pointer disabled:opacity-50"
-                  title="현재 선택된 멤버에게 뽑기권 +1 지급"
+                  title="현재 선택된 멤버에게 가챠권 +1 지급"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>{selectedMember} 티켓 +1</span>
@@ -770,7 +770,7 @@ export default function GachaPage() {
                   onClick={() => handleAdminGrantTicket(-1)}
                   disabled={isGranting || selectedBalance.tickets <= 0}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-bold cursor-pointer disabled:opacity-40"
-                  title="현재 선택된 멤버의 뽑기권 -1 차감"
+                  title="현재 선택된 멤버의 가챠권 -1 차감"
                 >
                   <Minus className="w-3.5 h-3.5" />
                   <span>티켓 -1</span>
@@ -811,9 +811,9 @@ export default function GachaPage() {
                   disabled={isExchangingSol || !!activeTurnId}
                   onClick={handleOpenSolExchangeModal}
                   className="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/60 text-emerald-200 font-black text-xs shrink-0 cursor-pointer disabled:opacity-40"
-                  title="뽑기 리워드 0.001 SOL당 뽑기권 1장으로 원하는 수량만큼 교환"
+                  title="가챠 리워드 0.001 SOL당 가챠권 1장으로 원하는 수량만큼 교환"
                 >
-                  🎟️ 뽑기권 교환 (최대 {maxSolExchangeTickets}장)
+                  🎟️ 가챠권 교환 (최대 {maxSolExchangeTickets}장)
                 </button>
               )}
               <button
@@ -832,9 +832,9 @@ export default function GachaPage() {
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2">
               <Ticket className="w-4 h-4 text-amber-400" />
-              <span className="text-xs sm:text-sm font-black text-white">플레이어 선택 & 보유 뽑기권</span>
+              <span className="text-xs sm:text-sm font-black text-white">플레이어 선택 & 보유 가챠권</span>
               <span className="text-[11px] text-slate-400 hidden sm:inline">
-                (식사 사진 등록 시 승패 무관하게 뽑기권 5회 자동 적립)
+                (식사 사진 등록 시 승패 무관하게 가챠권 5회 자동 적립)
               </span>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -843,7 +843,7 @@ export default function GachaPage() {
                 onClick={handleOpenSolExchangeModal}
                 disabled={isExchangingSol || !!activeTurnId || maxSolExchangeTickets < 1}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-[11px] font-black transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                title="뽑기 리워드 0.001 SOL당 뽑기권 1장으로 교환 (원하는 수량 입력 가능)"
+                title="가챠 리워드 0.001 SOL당 가챠권 1장으로 교환 (원하는 수량 입력 가능)"
               >
                 {isExchangingSol ? (
                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -851,7 +851,7 @@ export default function GachaPage() {
                   <Coins className="w-3 h-3 text-emerald-300" />
                 )}
                 <span>
-                  리워드 0.001 SOL → 1뽑기권 교환 (보유 {myAvailableGachaSol} SOL)
+                  리워드 0.001 SOL → 1가챠권 교환 (보유 {myAvailableGachaSol} SOL)
                 </span>
               </button>
               <button
@@ -863,7 +863,7 @@ export default function GachaPage() {
                   (mealWinSummaryByMember[selectedMember]?.availableMealWins ?? 0) < 1
                 }
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/50 text-purple-200 text-[11px] font-black transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                title="식사배틀 신청 가능 리워드 승점 1WIN을 소모해 뽑기권 5장으로 교환 (신청 가능 WIN이 1 이상일 때만 가능)"
+                title="식사배틀 신청 가능 리워드 승점 1WIN을 소모해 가챠권 5장으로 교환 (신청 가능 WIN이 1 이상일 때만 가능)"
               >
                 {isExchangingWin ? (
                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -871,7 +871,7 @@ export default function GachaPage() {
                   <ArrowRightLeft className="w-3 h-3 text-purple-300" />
                 )}
                 <span>
-                  승점 1WIN → 뽑기권 5회 교환
+                  승점 1WIN → 가챠권 5회 교환
                   {mealWinSummaryByMember[selectedMember]
                     ? ` (신청가능 ${mealWinSummaryByMember[selectedMember].availableMealWins}WIN)`
                     : ''}
@@ -931,7 +931,7 @@ export default function GachaPage() {
           </div>
         )}
 
-        {/* 2. 3D UFO 크레인 머신 (개별 1상품 전용 뽑기판 6종) */}
+        {/* 2. 3D UFO 크레인 머신 (개별 1상품 전용 가챠판 6종) */}
         <UfoClawMachine3D
           items={machine?.items || []}
           isMyTurn={Boolean(activeTurnId) && !isFinishing && !pendingNextTurnKey}
@@ -962,7 +962,7 @@ export default function GachaPage() {
           isResetting={isResetting}
         />
 
-        {/* 3. 최근 뽑기 당첨 내역 */}
+        {/* 3. 최근 가챠 당첨 내역 */}
         {(() => {
           const RECENT_PREVIEW_COUNT = 4;
           const RECENT_PAGE_SIZE = 10;
@@ -993,7 +993,7 @@ export default function GachaPage() {
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <h2 className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5">
                   <Trophy className="w-4 h-4 text-amber-400" />
-                  <span>최근 UFO 뽑기 당첨 현황</span>
+                  <span>최근 UFO 가챠 당첨 현황</span>
                   {totalRecentCount > 0 && (
                     <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 text-[10px] font-mono font-bold">
                       총 {totalRecentCount}건
@@ -1022,7 +1022,7 @@ export default function GachaPage() {
 
               {totalRecentCount === 0 ? (
                 <p className="text-xs text-slate-500 py-4 text-center">
-                  아직 뽑기에 성공한 멤버가 없습니다. 첫 번째 당첨의 주인공이 되어보세요!
+                  아직 가챠에 성공한 멤버가 없습니다. 첫 번째 당첨의 주인공이 되어보세요!
                 </p>
               ) : (
                 <>
@@ -1152,7 +1152,7 @@ export default function GachaPage() {
         })()}
       </main>
 
-      {/* 뽑기 시작 횟수 선택 & 연속 5가챠(+1 무료) 모달 */}
+      {/* 가챠 시작 횟수 선택 & 연속 5가챠(+1 무료) 모달 */}
       {isStartModalOpen && (() => {
         const maxTickets = selectedBalance.tickets;
         const parsedInput = parseInt(startPlayInput, 10);
@@ -1175,7 +1175,7 @@ export default function GachaPage() {
               <div className="text-center space-y-1">
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-xs font-black">
                   <Ticket className="w-3.5 h-3.5" />
-                  <span>{selectedMember} · 보유 뽑기권 {maxTickets}장</span>
+                  <span>{selectedMember} · 보유 가챠권 {maxTickets}장</span>
                 </div>
                 <h3 className="text-base sm:text-lg font-black text-white pt-1">
                   {maxTickets >= 5
@@ -1189,7 +1189,7 @@ export default function GachaPage() {
                 )}
               </div>
 
-              {/* 보유 뽑기권 5장 이상: 연속 5가챠 (+1회 무료 = 총 6회) 메인 CTA */}
+              {/* 보유 가챠권 5장 이상: 연속 5가챠 (+1회 무료 = 총 6회) 메인 CTA */}
               {maxTickets >= 5 && (
                 <button
                   type="button"
@@ -1199,7 +1199,7 @@ export default function GachaPage() {
                 >
                   <span>🔥 예! 연속 5가챠 진행 (총 6회)</span>
                   <span className="text-[11px] font-bold text-slate-900/90">
-                    뽑기권 5장 사용 + 1회 무료 보너스 지급
+                    가챠권 5장 사용 + 1회 무료 보너스 지급
                   </span>
                 </button>
               )}
@@ -1208,7 +1208,7 @@ export default function GachaPage() {
               <div className="p-3.5 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-3">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-300">
-                    {maxTickets >= 5 ? '또는 직접 횟수 입력' : '진행할 뽑기 횟수 입력'}
+                    {maxTickets >= 5 ? '또는 직접 횟수 입력' : '진행할 가챠 횟수 입력'}
                   </span>
                   <span className="text-[11px] text-slate-400 font-mono">
                     최대 {maxTickets}회
@@ -1233,7 +1233,7 @@ export default function GachaPage() {
                       if (isNaN(num)) return;
                       if (num > maxTickets) {
                         setStartPlayInput(String(maxTickets));
-                        setStartModalError(`보유 뽑기권(${maxTickets}장)을 넘을 수 없습니다.`);
+                        setStartModalError(`보유 가챠권(${maxTickets}장)을 넘을 수 없습니다.`);
                       } else if (num < 1) {
                         setStartPlayInput('1');
                         setStartModalError('');
@@ -1276,7 +1276,7 @@ export default function GachaPage() {
 
                 {maxTickets < 5 && (
                   <p className="text-[10px] text-slate-500 text-center">
-                    💡 뽑기권 5장 이상 보유 시 연속 5가챠(+1회 무료)를 이용할 수 있습니다.
+                    💡 가챠권 5장 이상 보유 시 연속 5가챠(+1회 무료)를 이용할 수 있습니다.
                   </p>
                 )}
               </div>
@@ -1305,7 +1305,7 @@ export default function GachaPage() {
                     : validCount
                     ? inputBonus > 0
                       ? `${validCount}장 시작 (총 ${inputTotal}회)`
-                      : `${validCount}회 뽑기 시작`
+                      : `${validCount}회 가챠 시작`
                     : '횟수 입력'}
                 </button>
               </div>
@@ -1314,7 +1314,7 @@ export default function GachaPage() {
         );
       })()}
 
-      {/* 뽑기 리워드(0.001 SOL = 1뽑기권) 수량 지정 교환 모달 */}
+      {/* 가챠 리워드(0.001 SOL = 1가챠권) 수량 지정 교환 모달 */}
       {isSolExchangeModalOpen && (() => {
         const parsedCount = parseInt(solExchangeInput, 10);
         const validCount =
@@ -1343,16 +1343,16 @@ export default function GachaPage() {
                   </span>
                 </div>
                 <h3 className="text-base sm:text-lg font-black text-white pt-1">
-                  뽑기권을 몇 장 교환하시겠습니까?
+                  가챠권을 몇 장 교환하시겠습니까?
                 </h3>
                 <p className="text-xs text-emerald-300 font-bold">
-                  0.001 SOL당 뽑기권 1장 (최대 {maxSolExchangeTickets}장 교환 가능)
+                  0.001 SOL당 가챠권 1장 (최대 {maxSolExchangeTickets}장 교환 가능)
                 </p>
               </div>
 
               <div className="p-3.5 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-3">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-slate-300">교환할 뽑기권 수량</span>
+                  <span className="font-bold text-slate-300">교환할 가챠권 수량</span>
                   <span className="text-[11px] text-slate-400 font-mono">
                     최대 {maxSolExchangeTickets}장
                   </span>
@@ -1440,7 +1440,7 @@ export default function GachaPage() {
                       <strong className="text-cyan-300 font-mono">{solAfter} SOL</strong>
                     </div>
                     <div className="flex items-center justify-between text-emerald-300 font-bold pt-0.5 border-t border-slate-800">
-                      <span>획득 뽑기권</span>
+                      <span>획득 가챠권</span>
                       <strong className="font-mono">+{validCount}장</strong>
                     </div>
                   </div>
@@ -1478,7 +1478,7 @@ export default function GachaPage() {
         );
       })()}
 
-      {/* 연속 2회 이상 뽑기 주의 안내 팝업 */}
+      {/* 연속 2회 이상 가챠 주의 안내 팝업 */}
       {pendingMultiPlayCount !== null && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fade-in"
@@ -1492,15 +1492,15 @@ export default function GachaPage() {
               ⚠️
             </div>
             <div className="space-y-2">
-              <h3 className="text-base font-black text-amber-300">연속 뽑기 주의 안내</h3>
+              <h3 className="text-base font-black text-amber-300">연속 가챠 주의 안내</h3>
               <p className="text-xs sm:text-sm text-white font-bold leading-relaxed break-keep">
-                연속 뽑기를 시도합니다. 도중에 브라우져를 나가면 뽑기는 무효가 되고 뽑기권(티켓)은 반환받지 못 합니다.
+                연속 가챠를 시도합니다. 도중에 브라우져를 나가면 가챠는 무효가 되고 가챠권(티켓)은 반환받지 못 합니다.
               </p>
               <p className="text-[11px] text-emerald-300 font-bold">
-                ※ 연속 뽑기 도중 조기 당첨 시 남은 미사용 뽑기권은 자동으로 정상 반환됩니다.
+                ※ 연속 가챠 도중 조기 당첨 시 남은 미사용 가챠권은 자동으로 정상 반환됩니다.
               </p>
               <p className="text-[11px] text-slate-400">
-                (선택한 뽑기권 {pendingMultiPlayCount}장
+                (선택한 가챠권 {pendingMultiPlayCount}장
                 {Math.floor(pendingMultiPlayCount / 5) > 0
                   ? ` + 무료 보너스 ${Math.floor(pendingMultiPlayCount / 5)}회 = 총 ${
                       pendingMultiPlayCount + Math.floor(pendingMultiPlayCount / 5)
@@ -1547,7 +1547,7 @@ export default function GachaPage() {
         refundedTickets={activeWinRefundedTickets}
       />
 
-      {/* UFO 뽑기 공지사항 모달 */}
+      {/* UFO 가챠 공지사항 모달 */}
       {isUfoNoticeOpen && (() => {
         const boxSpecs = [
           {
@@ -1643,7 +1643,7 @@ export default function GachaPage() {
                   </div>
                   <div>
                     <h2 className="text-base font-black text-white">UFO 공지사항</h2>
-                    <p className="text-[11px] text-slate-400">UFO 브릿지 뽑기 운영 안내</p>
+                    <p className="text-[11px] text-slate-400">UFO 브릿지 가챠 운영 안내</p>
                   </div>
                 </div>
                 <button
@@ -1668,7 +1668,7 @@ export default function GachaPage() {
                       <p className="flex items-start gap-2">
                         <Sparkles className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                         <span>
-                          각 상품끼리 충돌 없이 집중 공략할 수 있도록 <strong className="text-cyan-300">개별 6개 뽑기판 (1판 1상품 · 박스 5종 + 입체 쿠션 인형 1종)</strong>으로 개편되었습니다! 상단 <strong className="text-cyan-200">1~6번 탭</strong> 또는 하단 <strong className="text-amber-300">[이전 뽑기] / [다음 뽑기]</strong> 버튼으로 원하는 뽑기판을 선택해 도전하세요. (평균 난이도 <strong className="text-rose-300">6.5 중상</strong>)
+                          각 상품끼리 충돌 없이 집중 공략할 수 있도록 <strong className="text-cyan-300">개별 6개 가챠판 (1판 1상품 · 박스 5종 + 입체 쿠션 인형 1종)</strong>으로 개편되었습니다! 상단 <strong className="text-cyan-200">1~6번 탭</strong> 또는 하단 <strong className="text-amber-300">[이전 가챠] / [다음 가챠]</strong> 버튼으로 원하는 가챠판을 선택해 도전하세요. (평균 난이도 <strong className="text-rose-300">6.5 중상</strong>)
                         </span>
                       </p>
                       <p className="ml-6 text-[11px] sm:text-xs text-cyan-300/90 font-semibold">
@@ -1750,7 +1750,7 @@ export default function GachaPage() {
                     <p className="flex items-start gap-2">
                       <RefreshCw className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
                       <span>
-                        각 뽑기판 상품은 초기 세팅·재정렬·리필 시 <strong className="text-purple-300">중앙 정위치</strong>에 배치되며, 한쪽 집게가 상자에 걸려도 끝까지 하강해 반대쪽 집게로 파고들어 밀어내거나 비스듬히 들어올리는 등 <strong className="text-emerald-300">실제 오락실에 가까운 크레인 물리</strong>로 대폭 개선했습니다.
+                        각 가챠판 상품은 초기 세팅·재정렬·리필 시 <strong className="text-purple-300">중앙 정위치</strong>에 배치되며, 한쪽 집게가 상자에 걸려도 끝까지 하강해 반대쪽 집게로 파고들어 밀어내거나 비스듬히 들어올리는 등 <strong className="text-emerald-300">실제 오락실에 가까운 크레인 물리</strong>로 대폭 개선했습니다.
                       </span>
                     </p>
                     <p className="flex items-start gap-2">
@@ -1762,19 +1762,19 @@ export default function GachaPage() {
                     <p className="flex items-start gap-2">
                       <Camera className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
                       <span>
-                        항공뷰·측면뷰(우측뷰)에서는 크레인 조작이 불가능하며, 뽑기를 시작하면 <strong className="text-sky-300">자동으로 정면뷰로 전환</strong>되어 진행됩니다. (정면에서 <strong className="text-emerald-300">까치발 업/다운 최대 45°</strong>까지는 조작 가능)
+                        항공뷰·측면뷰(우측뷰)에서는 크레인 조작이 불가능하며, 가챠를 시작하면 <strong className="text-sky-300">자동으로 정면뷰로 전환</strong>되어 진행됩니다. (정면에서 <strong className="text-emerald-300">까치발 업/다운 최대 45°</strong>까지는 조작 가능)
                       </span>
                     </p>
                     <p className="flex items-start gap-2">
                       <Coins className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                       <span>
-                        뽑기 리워드는 식사배틀 리워드와 별도로 운영되며, 보유 중인 뽑기 리워드 잔고 내에서 <strong className="text-amber-300">원하는 SOL 수량을 직접 입력</strong>해 신청(업비트 입금 시 <strong className="text-amber-200">0.02 SOL 이상</strong> 권장)하거나 <strong className="text-emerald-300">0.001 SOL당 뽑기권 1회</strong>로 즉시 교환할 수 있습니다.
+                        가챠 리워드는 식사배틀 리워드와 별도로 운영되며, 보유 중인 가챠 리워드 잔고 내에서 <strong className="text-amber-300">원하는 SOL 수량을 직접 입력</strong>해 신청(업비트 입금 시 <strong className="text-amber-200">0.02 SOL 이상</strong> 권장)하거나 <strong className="text-emerald-300">0.001 SOL당 가챠권 1회</strong>로 즉시 교환할 수 있습니다.
                       </span>
                     </p>
                     <p className="flex items-start gap-2 text-slate-300">
                       <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                       <span>
-                        연속 뽑기 도중 상품을 조기 당첨하면 <strong className="text-emerald-300">남은 미사용 뽑기권은 자동 반환</strong>되며, 승점 교환은 신청 가능 리워드 WIN(1WIN 이상)만 가능합니다.
+                        연속 가챠 도중 상품을 조기 당첨하면 <strong className="text-emerald-300">남은 미사용 가챠권은 자동 반환</strong>되며, 승점 교환은 신청 가능 리워드 WIN(1WIN 이상)만 가능합니다.
                       </span>
                     </p>
                   </div>
@@ -1790,7 +1790,7 @@ export default function GachaPage() {
                     <p className="flex items-start gap-2">
                       <Clock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                       <span>
-                        뽑기 상품의 재정렬과 refill은 <strong className="text-amber-300">10:30, 14:00, 23:00</strong>에 자동으로 진행됩니다.
+                        가챠 상품의 재정렬과 refill은 <strong className="text-amber-300">10:30, 14:00, 23:00</strong>에 자동으로 진행됩니다.
                       </span>
                     </p>
                     <p className="flex items-start gap-2 text-slate-400">
@@ -1817,7 +1817,7 @@ export default function GachaPage() {
         );
       })()}
 
-      {/* UFO 뽑기 명예의 전당 모달 (식사배틀과 별도 DB) */}
+      {/* UFO 가챠 명예의 전당 모달 (식사배틀과 별도 DB) */}
       <LeaderboardModal
         isOpen={isLeaderboardOpen}
         onClose={() => setIsLeaderboardOpen(false)}
@@ -1828,7 +1828,7 @@ export default function GachaPage() {
         onSelectMemberReward={(member) => handleOpenGachaReward(member, false)}
       />
 
-      {/* UFO 뽑기 리워드 신청(퀴즈+양식) & 지급 현황 모달 (식사배틀과 별도 DB) */}
+      {/* UFO 가챠 리워드 신청(퀴즈+양식) & 지급 현황 모달 (식사배틀과 별도 DB) */}
       <RewardModal
         isOpen={isRewardModalOpen}
         onClose={() => {

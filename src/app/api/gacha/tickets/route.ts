@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
 
     const balance = await grantGachaTickets(db, member, amount);
     const ticketsByMember = await getAllMemberTicketBalances(db);
-    const message = `${member}님에게 뽑기권 ${amount > 0 ? `+${amount}` : amount}장 반영 완료 (현재 ${balance}장)`;
+    const message = `${member}님에게 가챠권 ${amount > 0 ? `+${amount}` : amount}장 반영 완료 (현재 ${balance}장)`;
 
     await recordGachaLog(db, {
       type: 'admin_ticket',
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error('Failed to adjust gacha tickets:', error);
     return NextResponse.json(
-      { success: false, message: '뽑기권 조정 실패', error: error.message },
+      { success: false, message: '가챠권 조정 실패', error: error.message },
       { status: 500 }
     );
   }

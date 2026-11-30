@@ -4,10 +4,10 @@ import { GachaWinRecord } from '@/types/gacha';
 import { getAllMemberTicketBalances, getGachaMachineOps, getTelegramConfig, recordGachaLog } from '@/lib/gachaServer';
 
 // 파친코 — 실제 기종(디지파치) 구조를 따름:
-//  1) 뽑기권 1장으로 쇠구슬 N개를 구입(buy)
+//  1) 가챠권 1장으로 쇠구슬 N개를 구입(buy)
 //  2) 구슬을 발사해 핀 사이로 떨어뜨리고, 스타트 챠카(중앙 입상구)에 들어가면 디지털 릴이 회전(spin)
 //  3) 릴 3자리가 전부 일치하면 대당첨(확변/페버) → SOL 보상 + 보너스 구슬
-// 구슬 물리 자체는 클라이언트 연출이지만, 뽑기권 소모와 당첨 판정은 전부 서버가 권위를 가진다.
+// 구슬 물리 자체는 클라이언트 연출이지만, 가챠권 소모와 당첨 판정은 전부 서버가 권위를 가진다.
 // (세션당 허용 스핀 수를 구입한 구슬 수로 제한해 챠카 진입 위조로 무한 스핀하는 것을 차단)
 const BALLS_PER_TICKET = 10;
 const JACKPOT_RATE = 0.11; // 스타트 챠카 1회당 대당첨 확률
@@ -69,12 +69,12 @@ export async function POST(request: NextRequest) {
     cleanupExpired();
     const now = Date.now();
 
-    // ── 구슬 구입: 뽑기권 1장 → 쇠구슬 10개 ──
+    // ── 구슬 구입: 가챠권 1장 → 쇠구슬 10개 ──
     if (action === 'buy') {
       const machineOps = await getGachaMachineOps(db);
       if (machineOps.suspended) {
         return NextResponse.json(
-          { success: false, suspended: true, message: '현재 뽑기 전체가 운영 중단(점검중) 상태입니다.' },
+          { success: false, suspended: true, message: '현재 가챠 전체가 운영 중단(점검중) 상태입니다.' },
           { status: 503 }
         );
       }
@@ -98,8 +98,8 @@ export async function POST(request: NextRequest) {
             success: false,
             message:
               curTickets === 0
-                ? `${member}님의 보유 뽑기권이 없습니다. 식사 사진을 등록하면 뽑기권이 지급됩니다!`
-                : `${member}님의 보유 뽑기권이 부족합니다.`,
+                ? `${member}님의 보유 가챠권이 없습니다. 식사 사진을 등록하면 가챠권이 지급됩니다!`
+                : `${member}님의 보유 가챠권이 부족합니다.`,
           },
           { status: 400 }
         );
@@ -117,7 +117,7 @@ export async function POST(request: NextRequest) {
       await recordGachaLog(db, {
         type: 'pachinko',
         member,
-        message: `[파친코] ${member}님이 뽑기권 1장으로 쇠구슬 ${BALLS_PER_TICKET}개 구입`,
+        message: `[파친코] ${member}님이 가챠권 1장으로 쇠구슬 ${BALLS_PER_TICKET}개 구입`,
         meta: { sessionId, balls: BALLS_PER_TICKET },
         createdAt: now,
       });

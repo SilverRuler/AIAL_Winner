@@ -11,7 +11,7 @@ function roundSol(val: number): number {
 
 /**
  * GET /api/gacha/rewards/apply
- * UFO 뽑기 전용 리워드 신청 내역 및 멤버별 총 획득 SOL / 기신청 SOL / 신청 가능 SOL / 풀이 완료 퀴즈 조회
+ * UFO 가챠 전용 리워드 신청 내역 및 멤버별 총 획득 SOL / 기신청 SOL / 신청 가능 SOL / 풀이 완료 퀴즈 조회
  * (식사배틀 reward_applications와 완전히 별도의 gacha_reward_applications 컬렉션 사용)
  */
 export async function GET(request: NextRequest) {
@@ -148,7 +148,7 @@ export async function GET(request: NextRequest) {
 
 /**
  * POST /api/gacha/rewards/apply
- * UFO 뽑기 리워드 신청 (유저가 원하는 SOL 수량을 직접 입력, 퀴즈 통과 후 제출, 접속 IP MongoDB 기록)
+ * UFO 가챠 리워드 신청 (유저가 원하는 SOL 수량을 직접 입력, 퀴즈 통과 후 제출, 접속 IP MongoDB 기록)
  */
 export async function POST(request: NextRequest) {
   try {
@@ -201,7 +201,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 1. 해당 멤버의 실제 UFO 뽑기 누적 획득 SOL 집계 (gacha_wins)
+    // 1. 해당 멤버의 실제 UFO 가챠 누적 획득 SOL 집계 (gacha_wins)
     const memberWins = await db
       .collection('gacha_wins')
       .find({ member: trimmedMember })
@@ -215,7 +215,7 @@ export async function POST(request: NextRequest) {
       )
     );
 
-    // 2. 기존 UFO 뽑기 리워드 기신청 + 뽑기권 교환 차감 SOL 집계 (rejected 제외)
+    // 2. 기존 UFO 가챠 리워드 기신청 + 가챠권 교환 차감 SOL 집계 (rejected 제외)
     const [existingApps, existingSolExchanges] = await Promise.all([
       db
         .collection('gacha_reward_applications')
@@ -303,7 +303,7 @@ export async function POST(request: NextRequest) {
     const cleanMemo = newApplication.memo || '없음';
 
     const telegramText =
-      `🎰 <b>[AIAL Winner] UFO 뽑기 리워드 신청 접수!</b>\n` +
+      `🎰 <b>[AIAL Winner] UFO 가챠 리워드 신청 접수!</b>\n` +
       `━━━━━━━━━━━━━━━━━━\n` +
       `👤 <b>신청 멤버:</b> <b>${trimmedMember}</b>\n` +
       `🏆 <b>총 누적 획득:</b> ${totalEarnedSol} SOL (${actualWins}개)\n` +
@@ -313,7 +313,7 @@ export async function POST(request: NextRequest) {
       `📝 <b>신청자 메모:</b> ${cleanMemo}\n` +
       `⏰ <b>신청 일시:</b> ${kstDate} (KST)\n` +
       `━━━━━━━━━━━━━━━━━━\n` +
-      `<i>관리자님, SOL 전송 후 뽑기 명예의 전당 → 리워드 현황에 영수증을 등록해주세요!</i>`;
+      `<i>관리자님, SOL 전송 후 가챠 명예의 전당 → 리워드 현황에 영수증을 등록해주세요!</i>`;
 
     const { token: teleToken, chatId: teleChatId } = getTelegramConfig();
     try {
@@ -343,7 +343,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `${trimmedMember}님의 UFO 뽑기 ${parsedSol} SOL 리워드 신청이 접수되었습니다!`,
+      message: `${trimmedMember}님의 UFO 가챠 ${parsedSol} SOL 리워드 신청이 접수되었습니다!`,
       application: newApplication,
       remainingAvailableSol: remainingSolAfter,
     });
@@ -358,7 +358,7 @@ export async function POST(request: NextRequest) {
 
 /**
  * DELETE /api/gacha/rewards/apply
- * 관리자 전용: UFO 뽑기 리워드 신청 내역 원복(Revert/삭제) -> 차감된 SOL 잔고 즉시 복구
+ * 관리자 전용: UFO 가챠 리워드 신청 내역 원복(Revert/삭제) -> 차감된 SOL 잔고 즉시 복구
  */
 export async function DELETE(request: NextRequest) {
   try {
@@ -406,7 +406,7 @@ export async function DELETE(request: NextRequest) {
     const target = (await col.findOne(filter)) as any;
     if (!target) {
       return NextResponse.json(
-        { success: false, message: '해당 UFO 뽑기 리워드 신청 내역을 찾을 수 없습니다.' },
+        { success: false, message: '해당 UFO 가챠 리워드 신청 내역을 찾을 수 없습니다.' },
         { status: 404 }
       );
     }
@@ -421,7 +421,7 @@ export async function DELETE(request: NextRequest) {
     await recordGachaLog(db, {
       type: 'admin_ticket',
       member: '관리자',
-      message: `↩️ 관리자가 ${target.member}님의 UFO 뽑기 리워드 신청(${revertedSol} SOL)을 취소(Revert) 처리했습니다.`,
+      message: `↩️ 관리자가 ${target.member}님의 UFO 가챠 리워드 신청(${revertedSol} SOL)을 취소(Revert) 처리했습니다.`,
       meta: {
         action: 'revert_gacha_reward_application',
         applicationId: target.id || target._id.toString(),
@@ -433,7 +433,7 @@ export async function DELETE(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `${target.member}님의 UFO 뽑기 ${revertedSol} SOL 리워드 신청이 취소(Revert)되어 복구되었습니다.`,
+      message: `${target.member}님의 UFO 가챠 ${revertedSol} SOL 리워드 신청이 취소(Revert)되어 복구되었습니다.`,
       revertedApplication: {
         id: target.id || target._id.toString(),
         member: target.member,
@@ -444,7 +444,7 @@ export async function DELETE(request: NextRequest) {
   } catch (err: any) {
     console.error('Failed to revert gacha reward application:', err);
     return NextResponse.json(
-      { success: false, message: err.message || '뽑기 리워드 신청 취소(Revert) 중 오류가 발생했습니다.' },
+      { success: false, message: err.message || '가챠 리워드 신청 취소(Revert) 중 오류가 발생했습니다.' },
       { status: 500 }
     );
   }

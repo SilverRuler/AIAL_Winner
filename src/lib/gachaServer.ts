@@ -52,7 +52,7 @@ export interface GachaLogInput {
 }
 
 /**
- * 모든 뽑기 최근 상황 및 주요 이벤트를 MongoDB `gacha_logs` 컬렉션에 영구 누적 저장
+ * 모든 가챠 최근 상황 및 주요 이벤트를 MongoDB `gacha_logs` 컬렉션에 영구 누적 저장
  */
 export async function recordGachaLog(db: Db, entry: GachaLogInput): Promise<void> {
   try {
@@ -90,7 +90,7 @@ export function getTelegramConfig() {
 }
 
 /**
- * 식사 등록 또는 관리자 지급 시 멤버에게 뽑기권 부여
+ * 식사 등록 또는 관리자 지급 시 멤버에게 가챠권 부여
  */
 export async function grantGachaTickets(db: Db, member: string, amount = 1): Promise<number> {
   const now = Date.now();
@@ -122,7 +122,7 @@ export async function grantGachaTickets(db: Db, member: string, amount = 1): Pro
 }
 
 /**
- * 전체 12인 멤버의 뽑기권 보유 현황 조회
+ * 전체 12인 멤버의 가챠권 보유 현황 조회
  */
 export async function getAllMemberTicketBalances(db: Db): Promise<Record<string, GachaTicketBalance>> {
   const docs = await db.collection('gacha_tickets').find({}).toArray();
@@ -162,7 +162,7 @@ export interface GachaMachineOps {
   suspendedMachines: number[];
   /**
    * 머신 인덱스가 없는 별도 미니게임(777 슬롯머신/짱켄맨/파친코)의 개별 운영 중단 목록.
-   * 뽑기판(0..14)과 달리 인덱스로 표현할 수 없어 키 문자열로 관리한다.
+   * 가챠판(0..14)과 달리 인덱스로 표현할 수 없어 키 문자열로 관리한다.
    */
   suspendedMinigames: GachaMinigameKey[];
   updatedAt: number;
@@ -315,7 +315,7 @@ export async function setGachaMachineOps(
   };
   gOpsCache.__aialMachineOpsCache = { value: ops, fetchedAt: now };
 
-  // 운영 중단 전환 시 진행 중인 모든 뽑기판의 턴 락을 즉시 강제 해제 (중도 F12/API 우회 차단)
+  // 운영 중단 전환 시 진행 중인 모든 가챠판의 턴 락을 즉시 강제 해제 (중도 F12/API 우회 차단)
   if (suspended) {
     await db.collection('gacha_machine').updateMany(
       {},
@@ -337,7 +337,7 @@ export async function setGachaMachineOps(
 }
 
 /**
- * 개별 뽑기판(machineIndex: 0..12) 운영 중단 / 재개 설정
+ * 개별 가챠판(machineIndex: 0..12) 운영 중단 / 재개 설정
  */
 export async function setSingleMachineSuspended(
   db: Db,
@@ -349,7 +349,7 @@ export async function setSingleMachineSuspended(
 }
 
 /**
- * 다수 뽑기판(예: 3D 기기 전체, 일반 기기 전체 등) 일괄 운영 중단 / 재개 설정
+ * 다수 가챠판(예: 3D 기기 전체, 일반 기기 전체 등) 일괄 운영 중단 / 재개 설정
  */
 export async function setMachinesSuspendedBatch(
   db: Db,
@@ -518,7 +518,7 @@ export async function getOrInitMachineState(db: Db, rawMachineIndex = 0): Promis
       },
       lastPlayedBy: null,
       lastPlayedAt: null,
-      lastActionSummary: `[${machineIndex + 1}번 뽑기판] ${machineLabel} 준비 완료!`,
+      lastActionSummary: `[${machineIndex + 1}번 가챠판] ${machineLabel} 준비 완료!`,
       resetCount: existing?.resetCount || 0,
       updatedAt: now,
     };
@@ -548,7 +548,7 @@ export async function getOrInitMachineState(db: Db, rawMachineIndex = 0): Promis
       expiresAt: null,
     };
     const expiredSummary = expiredMember
-      ? `[${machineIndex + 1}번 뽑기판] ${expiredMember}님의 조작 시간이 만료되어 잠금이 해제되었습니다.`
+      ? `[${machineIndex + 1}번 가챠판] ${expiredMember}님의 조작 시간이 만료되어 잠금이 해제되었습니다.`
       : existing.lastActionSummary;
     await col.updateOne(
       { _id: docId as any },
@@ -586,7 +586,7 @@ export async function getOrInitMachineState(db: Db, rawMachineIndex = 0): Promis
     latestCp.timestampMs > lastHandledMs
   ) {
     const freshBoxes = createSingleMachineItems(machineIndex, now);
-    const autoSummary = `⏰ 정기 스케줄(${latestCp.label})로 [${machineIndex + 1}번 뽑기판] ${machineLabel}이(가) 자동 재정렬 및 리필되었습니다!`;
+    const autoSummary = `⏰ 정기 스케줄(${latestCp.label})로 [${machineIndex + 1}번 가챠판] ${machineLabel}이(가) 자동 재정렬 및 리필되었습니다!`;
 
     const clearedLock = {
       active: false,
@@ -675,7 +675,7 @@ export async function getOrInitMachineState(db: Db, rawMachineIndex = 0): Promis
 }
 
 /**
- * 전체 6개 개별 UFO 뽑기판 상태 일괄 조회 (0..5)
+ * 전체 6개 개별 UFO 가챠판 상태 일괄 조회 (0..5)
  */
 export async function getAllMachineStates(db: Db): Promise<GachaMachineState[]> {
   return Promise.all(GACHA_ALL_SLOT_INDICES.map((idx) => getOrInitMachineState(db, idx)));

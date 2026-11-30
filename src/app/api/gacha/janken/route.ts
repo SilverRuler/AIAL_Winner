@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
-import { getAllMemberTicketBalances, getGachaMachineOps, grantGachaTickets, recordGachaLog } from '@/lib/gachaServer';
+import {
+  getAllMemberTicketBalances,
+  getGachaMachineOps,
+  getTelegramConfig,
+  grantGachaTickets,
+  recordGachaLog,
+} from '@/lib/gachaServer';
 
 // 짱켄맨 — 화면에 빠르게 번갈아 나오는 가위/바위/보 중 플레이어가 버튼을 누른 "그 순간" 표시된
 // 손모양과 대결하는 원작 아케이드 메달게임 룰. 타이밍(반응속도)이 핵심이라 서버가 사이클
@@ -13,8 +19,24 @@ function beats(a: Hand, b: Hand): boolean {
   return (a === 'rock' && b === 'scissors') || (a === 'scissors' && b === 'paper') || (a === 'paper' && b === 'rock');
 }
 
+// 매우 빠른 전환(90~150ms) — 눈으로 패턴을 읽고 반응할 수 없는 속도
 function randomIntervalMs(): number {
-  return 260 + Math.floor(Math.random() * 120); // 260~380ms
+  return 90 + Math.floor(Math.random() * 60); // 90~150ms
+}
+
+function randomSeed(): number {
+  return Math.floor(Math.random() * 0x7fffffff);
+}
+
+// seed+slot으로 "그 순간의 손모양"을 결정하는 결정적 해시(고정 순환이 아닌 완전 랜덤 순서).
+// 클라이언트도 동일한 알고리즘을 쓰므로 둘 다 같은 seed에서 항상 같은 결과를 얻지만,
+// 실제 판정은 서버가 보관한 seed/시각으로 재계산하므로 클라이언트가 결과를 조작할 수 없다.
+function handAtSlot(seed: number, slot: number): Hand {
+  let x = (seed + slot * 0x9e3779b9) | 0;
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
+  x = x ^ (x >>> 16);
+  return HANDS[Math.abs(x) % HANDS.length];
 }
 
 interface PendingRound {
@@ -22,6 +44,7 @@ interface PendingRound {
   startedAt: number;
   intervalMs: number;
   phaseOffsetMs: number;
+  seed: number;
   expiresAt: number;
 }
 
@@ -35,7 +58,7 @@ function cleanupExpired() {
   }
 }
 
-// 승리 시 랜덤 뽑기권 보상 (원작의 "메달 N개" 보상을 이 앱의 뽑기권으로 매핑)
+// 승리 시 랜덤 가챠권 보상 (원작의 "메달 N개" 보상을 이 앱의 가챠권으로 매핑)
 function randomTicketReward(): number {
   const roll = Math.random() * 100;
   if (roll < 50) return 1;
@@ -66,7 +89,7 @@ export async function POST(request: NextRequest) {
       const machineOps = await getGachaMachineOps(db);
       if (machineOps.suspended) {
         return NextResponse.json(
-          { success: false, suspended: true, message: '현재 뽑기 전체가 운영 중단(점검중) 상태입니다.' },
+          { success: false, suspended: true, message: '현재 가챠 전체가 운영 중단(점검중) 상태입니다.' },
           { status: 503 }
         );
       }
@@ -91,8 +114,8 @@ export async function POST(request: NextRequest) {
             success: false,
             message:
               curTickets === 0
-                ? `${member}님의 보유 뽑기권이 없습니다. 식사 사진을 등록하면 뽑기권이 지급됩니다!`
-                : `${member}님의 보유 뽑기권이 부족합니다.`,
+                ? `${member}님의 보유 가챠권이 없습니다. 식사 사진을 등록하면 가챠권이 지급됩니다!`
+                : `${member}님의 보유 가챠권이 부족합니다.`,
           },
           { status: 400 }
         );
@@ -101,7 +124,8 @@ export async function POST(request: NextRequest) {
       const roundId = `jk_${now}_${Math.random().toString(36).substring(2, 8)}`;
       const intervalMs = randomIntervalMs();
       const phaseOffsetMs = Math.floor(Math.random() * intervalMs);
-      pendingRounds.set(roundId, { member, startedAt: now, intervalMs, phaseOffsetMs, expiresAt: now + 10000 });
+      const seed = randomSeed();
+      pendingRounds.set(roundId, { member, startedAt: now, intervalMs, phaseOffsetMs, seed, expiresAt: now + 10000 });
 
       const ticketsByMember = await getAllMemberTicketBalances(db);
 
@@ -110,6 +134,7 @@ export async function POST(request: NextRequest) {
         roundId,
         intervalMs,
         phaseOffsetMs,
+        seed,
         hands: HANDS,
         ticketsByMember,
       });
@@ -131,14 +156,15 @@ export async function POST(request: NextRequest) {
 
       const now = Date.now();
       const elapsed = now - round.startedAt;
-      const cycleIdx = Math.floor((elapsed + round.phaseOffsetMs) / round.intervalMs) % HANDS.length;
-      const serverHand = HANDS[cycleIdx];
+      const slot = Math.floor((elapsed + round.phaseOffsetMs) / round.intervalMs);
+      const serverHand = handAtSlot(round.seed, slot);
 
       if (clickedHand === serverHand) {
-        // 비김 — 같은 라운드로 즉시 재대결 (새 타이밍으로 리셋, 뽑기권 재소모 없음)
+        // 비김 — 같은 라운드로 즉시 재대결 (새 타이밍·새 seed로 리셋, 가챠권 재소모 없음)
         round.startedAt = now;
         round.intervalMs = randomIntervalMs();
         round.phaseOffsetMs = Math.floor(Math.random() * round.intervalMs);
+        round.seed = randomSeed();
         round.expiresAt = now + 10000;
         pendingRounds.set(roundId, round);
 
@@ -157,6 +183,7 @@ export async function POST(request: NextRequest) {
           roundId,
           intervalMs: round.intervalMs,
           phaseOffsetMs: round.phaseOffsetMs,
+          seed: round.seed,
           message: '비겼습니다! 다시 가위바위보!',
         });
       }
@@ -172,10 +199,36 @@ export async function POST(request: NextRequest) {
         await recordGachaLog(db, {
           type: 'janken',
           member,
-          message: `🎮 [짱켄맨] ${member}님 승리! (${clickedHand} vs ${serverHand}) 뽑기권 +${ticketsAwarded}장`,
+          message: `🎮 [짱켄맨] ${member}님 승리! (${clickedHand} vs ${serverHand}) 가챠권 +${ticketsAwarded}장`,
           meta: { roundId, clickedHand, serverHand, outcome: 'win', ticketsAwarded },
           createdAt: now,
         });
+
+        try {
+          const { token: teleToken, chatId: teleChatId } = getTelegramConfig();
+          if (teleToken && teleChatId) {
+            const kstDate = new Date(now + 9 * 3600 * 1000).toISOString().replace('T', ' ').substring(0, 19);
+            const telegramText =
+              `🎮 <b>[AIAL Winner] 짱켄맨 승리!</b>\n` +
+              `━━━━━━━━━━━━━━━━━━\n` +
+              `👤 <b>승리 멤버:</b> <b>${member}</b>\n` +
+              `✊ <b>대결:</b> ${clickedHand} vs ${serverHand}\n` +
+              `🎁 <b>획득 보상:</b> 가챠권 +${ticketsAwarded}장\n` +
+              `⏰ <b>일시:</b> ${kstDate} (KST)\n` +
+              `━━━━━━━━━━━━━━━━━━`;
+            const teleResp = await fetch(`https://api.telegram.org/bot${teleToken}/sendMessage`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ chat_id: teleChatId, text: telegramText, parse_mode: 'HTML' }),
+              signal: AbortSignal.timeout(5000),
+            });
+            if (!teleResp.ok) {
+              console.warn('Telegram janken win alert failed:', await teleResp.text());
+            }
+          }
+        } catch (teleErr) {
+          console.error('Telegram janken win alert error:', teleErr);
+        }
 
         return NextResponse.json({
           success: true,
@@ -183,7 +236,7 @@ export async function POST(request: NextRequest) {
           serverHand,
           ticketsAwarded,
           ticketsByMember,
-          message: `🎉 승리! 뽑기권 +${ticketsAwarded}장 획득!`,
+          message: `🎉 승리! 가챠권 +${ticketsAwarded}장 획득!`,
         });
       }
 

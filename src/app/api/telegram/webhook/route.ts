@@ -14,6 +14,8 @@ import {
 } from '@/constants/gacha';
 import { MEMBERS } from '@/constants/members';
 import {
+  GACHA_MINIGAME_LABELS,
+  GachaMinigameKey,
   getAllMachineStates,
   getAllMemberTicketBalances,
   getGachaMachineOps,
@@ -23,6 +25,7 @@ import {
   recordGachaLog,
   setGachaMachineOps,
   setMachinesSuspendedBatch,
+  setMinigameSuspended,
   setSingleMachineSuspended,
 } from '@/lib/gachaServer';
 import { getActivePresenceSummary } from '@/lib/presence';
@@ -124,7 +127,7 @@ export async function POST(request: NextRequest) {
     const normalized = rawText.replace(/^\/+/, '').replace(/\s+/g, '');
     const replyToId = typeof msg.message_id === 'number' ? msg.message_id : undefined;
 
-    // 1) 개별 뽑기판 명령: "1번 리필", "1번 재정렬", "1번 정렬" (1~13번)
+    // 1) 개별 가챠판 명령: "1번 리필", "1번 재정렬", "1번 정렬" (1~13번)
     const exactMatch = normalized.match(/^(\d{1,2})번(리필|재정렬|정렬)$/);
     const rawSlotNum = exactMatch ? Number(exactMatch[1]) : null;
     const requestedSlotNum =
@@ -146,6 +149,17 @@ export async function POST(request: NextRequest) {
     const groupOpsMatch = upperNorm.match(/^(피규어|인형|밀판)(?:기기)?(?:운영)?(중단|재개)$/);
     const groupOpsTarget = groupOpsMatch ? (groupOpsMatch[1] as '피규어' | '인형' | '밀판') : null;
     const groupOpsAction = groupOpsMatch ? (groupOpsMatch[2] as '중단' | '재개') : null;
+
+    // 1-4) 미니게임(777/짱켄맨/파친코) 개별 운영 중단/재개 명령: "777 중단", "짱켄맨 재개" 등
+    const minigameOpsMatch = normalized.match(/^(777|짱켄맨|파친코)(?:운영)?(중단|재개)$/);
+    const minigameOpsKey: GachaMinigameKey | null = minigameOpsMatch
+      ? minigameOpsMatch[1] === '777'
+        ? 'slot'
+        : minigameOpsMatch[1] === '짱켄맨'
+        ? 'janken'
+        : 'pachinko'
+      : null;
+    const minigameOpsAction = minigameOpsMatch ? (minigameOpsMatch[2] as '중단' | '재개') : null;
 
     const isRefillCmd = actionWord === '리필';
     const isResetCmd = actionWord === '재정렬' || actionWord === '정렬';
@@ -175,28 +189,31 @@ export async function POST(request: NextRequest) {
     if (isHelpCmd) {
       return buildWebhookReply(
         senderChatId,
-        `📖 <b>AIAL Winner &amp; UFO 뽑기 텔레그램 관리자 명령어</b>\n\n` +
-          `<b>[0] 원클릭 모드 전환 (사이트 + 뽑기판 동시 제어)</b>\n` +
+        `📖 <b>AIAL Winner &amp; UFO 가챠 텔레그램 관리자 명령어</b>\n\n` +
+          `<b>[0] 원클릭 모드 전환 (사이트 + 가챠판 동시 제어)</b>\n` +
           `• <code>개발 모드</code> — <code>win.silverruler.xyz</code> 점검 페이지 전환 + 전 기기 운영 중단\n` +
           `• <code>일반 모드</code> — <code>win.silverruler.xyz</code> 정상 서비스 복귀 + 전 기기 운영 재개\n\n` +
           `<b>[1] 현황 조회</b>\n` +
-          `• <code>상태</code> 또는 <code>재고</code> — 사이트 모드·동접·전체 ${GACHA_TOTAL_SLOTS}개 뽑기판 재고 조회\n` +
+          `• <code>상태</code> 또는 <code>재고</code> — 사이트 모드·동접·전체 ${GACHA_TOTAL_SLOTS}개 가챠판 재고 조회\n` +
           `• <code>동접</code> 또는 <code>접속자</code> — 실시간 IP별 동접 현황 조회 (기기·닉·위치)\n` +
           `• <code>/위너</code> — 관리자 명령어 전체 목록 보기\n\n` +
-          `<b>[2] 개별 뽑기판 관리 (1~${GACHA_TOTAL_SLOTS}번 지정 필수)</b>\n` +
-          `• <code>1번 리필</code> ~ <code>${GACHA_TOTAL_SLOTS}번 리필</code> — 품절된 해당 뽑기판 상품 보충\n` +
-          `• <code>1번 재정렬</code> ~ <code>${GACHA_TOTAL_SLOTS}번 재정렬</code> — 해당 뽑기판 상품 중앙 정위치 복구\n` +
+          `<b>[2] 개별 가챠판 관리 (1~${GACHA_TOTAL_SLOTS}번 지정 필수)</b>\n` +
+          `• <code>1번 리필</code> ~ <code>${GACHA_TOTAL_SLOTS}번 리필</code> — 품절된 해당 가챠판 상품 보충\n` +
+          `• <code>1번 재정렬</code> ~ <code>${GACHA_TOTAL_SLOTS}번 재정렬</code> — 해당 가챠판 상품 중앙 정위치 복구\n` +
           `• <code>1번 정렬</code> ~ <code>${GACHA_TOTAL_SLOTS}번 정렬</code> — 재정렬과 동일\n` +
           `• <code>3번 기기 운영 중단</code> — 해당 번호 기기만 개별 점검중 전환 및 플레이 차단\n` +
           `• <code>3번 기기 운영 재개</code> — 해당 번호 기기 개별 점검중 해제\n` +
           `• <code>피규어 기기 운영 중단</code> / <code>재개</code> — 피규어 기기 8종 일괄 중단/재개\n` +
           `• <code>인형 기기 운영 중단</code> / <code>재개</code> — 인형 기기 5종 일괄 중단/재개\n` +
-          `• <code>밀판 기기 운영 중단</code> / <code>재개</code> — 밀판 기기 1종 일괄 중단/재개\n\n` +
+          `• <code>밀판 기기 운영 중단</code> / <code>재개</code> — 밀판 기기 1종 일괄 중단/재개\n` +
+          `• <code>777 운영 중단</code> / <code>재개</code> — 777 슬롯머신 개별 중단/재개\n` +
+          `• <code>짱켄맨 운영 중단</code> / <code>재개</code> — 짱켄맨 개별 중단/재개\n` +
+          `• <code>파친코 운영 중단</code> / <code>재개</code> — 파친코 개별 중단/재개\n\n` +
           `<b>[3] 티켓 지급 / 차감</b>\n` +
-          `• <code>전체 유저 1티켓 지급</code> — 12명 전원에게 뽑기권 +N장 일괄 지급\n` +
-          `• <code>재쫄 유저 10티켓 지급</code> — 특정 멤버에게 뽑기권 +N장 지급 (<code>차감</code>도 지원)\n\n` +
+          `• <code>전체 유저 1티켓 지급</code> — 12명 전원에게 가챠권 +N장 일괄 지급\n` +
+          `• <code>재쫄 유저 10티켓 지급</code> — 특정 멤버에게 가챠권 +N장 지급 (<code>차감</code>도 지원)\n\n` +
           `<b>[4] 전 기기 일괄 제어</b>\n` +
-          `• <code>전 기기 운영 중단</code> — 전체 뽑기판 점검중 전환 및 플레이 차단\n` +
+          `• <code>전 기기 운영 중단</code> — 전체 가챠판 점검중 전환 및 플레이 차단\n` +
           `• <code>전 기기 운영 재개</code> — 전 기기 점검중 해제 및 정상 운영 복귀\n` +
           `• <code>전 기기 상품 제거</code> — 1~${GACHA_TOTAL_SLOTS}번 모든 기기의 상품 일괄 제거\n\n` +
           `<i>※ 자동 알림(식사 등록·댓글·리워드 신청)은 백그라운드 봇이 상시 발송합니다.</i>`,
@@ -227,7 +244,7 @@ export async function POST(request: NextRequest) {
       return buildWebhookReply(
         senderChatId,
         `🟢 <b>실시간 IP별 동접 현황 (총 ${p.totalActive}명 · 최근 ${p.ttlSec}초 활성)</b>\n` +
-          `• 뽑기방: <b>${p.byArea.gacha}명</b> (조작중 ${p.playingCount}명) · 식사배틀: <b>${p.byArea.main}명</b> · 점검페이지: <b>${p.byArea.maintenance}명</b>\n\n` +
+          `• 가챠방: <b>${p.byArea.gacha}명</b> (조작중 ${p.playingCount}명) · 식사배틀: <b>${p.byArea.main}명</b> · 점검페이지: <b>${p.byArea.maintenance}명</b>\n\n` +
           `${lines}`,
         replyToId
       );
@@ -302,7 +319,7 @@ export async function POST(request: NextRequest) {
       await recordGachaLog(db, {
         type: 'admin_grant_all',
         member: '관리자(텔레그램)',
-        message: `🎟️ 운영자(텔레그램)가 전체 12명 유저에게 뽑기권 +${grantAllAmount}장을 일괄 지급했습니다.`,
+        message: `🎟️ 운영자(텔레그램)가 전체 12명 유저에게 가챠권 +${grantAllAmount}장을 일괄 지급했습니다.`,
         meta: { amount: grantAllAmount, memberCount: MEMBERS.length, source: 'telegram' },
         createdAt: now,
       });
@@ -310,7 +327,7 @@ export async function POST(request: NextRequest) {
       await sendTelegramReply(
         token,
         senderChatId,
-        `🎟️ <b>전체 유저(${MEMBERS.length}명) 뽑기권 +${grantAllAmount}장 지급 완료!</b>\n\n${summaryLines}`,
+        `🎟️ <b>전체 유저(${MEMBERS.length}명) 가챠권 +${grantAllAmount}장 지급 완료!</b>\n\n${summaryLines}`,
         replyToId
       );
       return NextResponse.json({ ok: true });
@@ -351,7 +368,7 @@ export async function POST(request: NextRequest) {
       await recordGachaLog(db, {
         type: 'admin_ticket',
         member: targetMember.name,
-        message: `🎟️ 운영자(텔레그램)가 ${targetMember.name}님에게 뽑기권 ${signText}했습니다. (${beforeTickets}장 → ${afterTickets}장)`,
+        message: `🎟️ 운영자(텔레그램)가 ${targetMember.name}님에게 가챠권 ${signText}했습니다. (${beforeTickets}장 → ${afterTickets}장)`,
         meta: {
           targetMember: targetMember.name,
           delta,
@@ -365,7 +382,7 @@ export async function POST(request: NextRequest) {
       await sendTelegramReply(
         token,
         senderChatId,
-        `🎟️ <b>${targetMember.name}님 뽑기권 ${signText} 완료!</b>\n` +
+        `🎟️ <b>${targetMember.name}님 가챠권 ${signText} 완료!</b>\n` +
           `• 변동: <b>${beforeTickets}장 → ${afterTickets}장</b>`,
         replyToId
       );
@@ -389,7 +406,7 @@ export async function POST(request: NextRequest) {
           token,
           senderChatId,
           `⚠️ <b>개발 모드 부분 적용</b>\n` +
-            `• 뽑기판: 🛑 <b>전 기기 운영 중단 적용 완료</b>\n` +
+            `• 가챠판: 🛑 <b>전 기기 운영 중단 적용 완료</b>\n` +
             `• 메인 사이트 전환 실패: <code>${siteRes.message}</code>`,
           replyToId
         );
@@ -401,7 +418,7 @@ export async function POST(request: NextRequest) {
         senderChatId,
         `🛠️ <b>개발 모드 전환 완료!</b>\n` +
           `• <code>win.silverruler.xyz</code>: <b>점검중 페이지</b>로 전환\n` +
-          `• 뽑기판 (4000/4100): 🛑 <b>전 기기 운영 중단</b> 적용 (진행 중 락 해제)\n` +
+          `• 가챠판 (4000/4100): 🛑 <b>전 기기 운영 중단</b> 적용 (진행 중 락 해제)\n` +
           `• 개발 테스트 주소: <code>windev.silverruler.xyz</code>\n\n` +
           `<i>💡 정상 서비스로 복구하려면 <b>일반 모드</b>라고 입력하세요.</i>`,
         replyToId
@@ -426,7 +443,7 @@ export async function POST(request: NextRequest) {
           token,
           senderChatId,
           `⚠️ <b>일반 모드 부분 적용</b>\n` +
-            `• 뽑기판: 🟢 <b>전 기기 운영 재개 적용 완료</b>\n` +
+            `• 가챠판: 🟢 <b>전 기기 운영 재개 적용 완료</b>\n` +
             `• 메인 사이트 전환 실패: <code>${siteRes.message}</code>`,
           replyToId
         );
@@ -438,7 +455,7 @@ export async function POST(request: NextRequest) {
         senderChatId,
         `🟢 <b>일반 모드 전환 완료!</b>\n` +
           `• <code>win.silverruler.xyz</code>: <b>정상 서비스</b> 복귀\n` +
-          `• 뽑기판 (4000/4100): 🟢 <b>전 기기 운영 재개</b> 완료\n\n` +
+          `• 가챠판 (4000/4100): 🟢 <b>전 기기 운영 재개</b> 완료\n\n` +
           `<i>💡 다시 점검으로 전환하려면 <b>개발 모드</b>라고 입력하세요.</i>`,
         replyToId
       );
@@ -486,6 +503,40 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
+    // [미니게임(777/짱켄맨/파친코) 개별 운영 중단 / 재개] — 기존 기기 점검중과 동일하게
+    // 게임 화면 자체에 점검중 오버레이가 뜨는 방식(버튼 비활성화 아님)으로 적용됨
+    if (minigameOpsKey && minigameOpsAction) {
+      const isSuspending = minigameOpsAction === '중단';
+      const label = GACHA_MINIGAME_LABELS[minigameOpsKey];
+      const updatedOps = await setMinigameSuspended(db, minigameOpsKey, isSuspending, 'telegram');
+      const suspLabels =
+        updatedOps.suspendedMinigames.map((k) => GACHA_MINIGAME_LABELS[k]).join(', ') || '없음';
+
+      await recordGachaLog(db, {
+        type: 'admin_ops',
+        member: '관리자(텔레그램)',
+        message: isSuspending
+          ? `🛑 운영자(텔레그램)가 ${label} 운영을 중단(점검중)했습니다.`
+          : `🟢 운영자(텔레그램)가 ${label} 운영을 재개했습니다.`,
+        meta: { minigame: minigameOpsKey, suspended: isSuspending, source: 'telegram' },
+        createdAt: now,
+      });
+
+      await sendTelegramReply(
+        token,
+        senderChatId,
+        isSuspending
+          ? `🛑 <b>${label} 운영 중단 완료!</b>\n` +
+              `• 멤버 화면에는 점검중 안내가 표시되고 플레이가 차단됩니다.\n` +
+              `• 현재 중단 중인 미니게임: <b>${suspLabels}</b>\n` +
+              `• 해제하려면 <b>${minigameOpsMatch?.[1]} 운영 재개</b>라고 입력하세요.`
+          : `🟢 <b>${label} 운영 재개 완료!</b>\n` +
+              `• 현재 중단 중인 미니게임: <b>${suspLabels}</b>`,
+        replyToId
+      );
+      return NextResponse.json({ ok: true });
+    }
+
     // [개별 X번 기기 운영 중단 / 재개]
     if (singleOpsSlotNum !== null && singleOpsAction) {
       const targetIdx = singleOpsSlotNum - 1;
@@ -496,8 +547,8 @@ export async function POST(request: NextRequest) {
         type: 'admin_ops',
         member: '관리자(텔레그램)',
         message: isSuspending
-          ? `🛑 운영자(텔레그램)가 [${singleOpsSlotNum}번 뽑기판] ${targetLabel} 운영을 중단(점검중)했습니다.`
-          : `🟢 운영자(텔레그램)가 [${singleOpsSlotNum}번 뽑기판] ${targetLabel} 운영을 재개했습니다.`,
+          ? `🛑 운영자(텔레그램)가 [${singleOpsSlotNum}번 가챠판] ${targetLabel} 운영을 중단(점검중)했습니다.`
+          : `🟢 운영자(텔레그램)가 [${singleOpsSlotNum}번 가챠판] ${targetLabel} 운영을 재개했습니다.`,
         meta: { machineIndex: targetIdx, machineLabel: targetLabel, suspended: isSuspending, source: 'telegram' },
         createdAt: now,
       });
@@ -507,7 +558,7 @@ export async function POST(request: NextRequest) {
         senderChatId,
         isSuspending
           ? `🛑 <b>${singleOpsSlotNum}번 기기(${targetLabel}) 운영 중단 완료!</b>\n` +
-              `• 해당 기기만 점검중 상태로 전환되며, 다른 뽑기판은 정상 운영됩니다.\n` +
+              `• 해당 기기만 점검중 상태로 전환되며, 다른 가챠판은 정상 운영됩니다.\n` +
               `• 현재 개별 중단 기기: <b>${suspNums}</b>\n` +
               `• 해제하려면 <b>${singleOpsSlotNum}번 기기 운영 재개</b>라고 입력하세요.`
           : `🟢 <b>${singleOpsSlotNum}번 기기(${targetLabel}) 운영 재개 완료!</b>\n` +
@@ -532,7 +583,7 @@ export async function POST(request: NextRequest) {
         token,
         senderChatId,
         `🛑 <b>전 기기 운영 중단(점검중) 적용 완료!</b>\n` +
-          `• 모든 뽑기판이 점검중 상태로 잠기며 뽑기 시작이 차단됩니다.\n` +
+          `• 모든 가챠판이 점검중 상태로 잠기며 가챠 시작이 차단됩니다.\n` +
           `• 해제하려면 <b>전 기기 운영 재개</b>라고 입력하세요.`,
         replyToId
       );
@@ -552,7 +603,7 @@ export async function POST(request: NextRequest) {
       await sendTelegramReply(
         token,
         senderChatId,
-        `🟢 <b>전 기기 운영 재개 완료!</b>\n모든 뽑기판이 정상 운영 상태로 복귀했습니다.`,
+        `🟢 <b>전 기기 운영 재개 완료!</b>\n모든 가챠판이 정상 운영 상태로 복귀했습니다.`,
         replyToId
       );
       return NextResponse.json({ ok: true });
@@ -629,10 +680,10 @@ export async function POST(request: NextRequest) {
       await sendTelegramReply(
         token,
         senderChatId,
-        `🎰 <b>개별 UFO 뽑기판 현황 (${totalStock}/${GACHA_TOTAL_SLOTS}개)</b>\n` +
+        `🎰 <b>개별 UFO 가챠판 현황 (${totalStock}/${GACHA_TOTAL_SLOTS}개)</b>\n` +
           `• 메인 사이트(win): <b>${siteBadge}</b>\n` +
-          `• 뽑기판 상태: <b>${opsBadge}</b>\n` +
-          `• 실시간 동접: <b>${presence.totalActive}명</b> (뽑기방 ${presence.byArea.gacha} · 식사배틀 ${presence.byArea.main} · 점검 ${presence.byArea.maintenance})\n\n` +
+          `• 가챠판 상태: <b>${opsBadge}</b>\n` +
+          `• 실시간 동접: <b>${presence.totalActive}명</b> (가챠방 ${presence.byArea.gacha} · 식사배틀 ${presence.byArea.main} · 점검 ${presence.byArea.maintenance})\n\n` +
           `${formatMachineStatusList(machines)}\n\n` +
           `<i>💡 명령어: "개발 모드", "일반 모드", "동접", "1번 리필/재정렬", "전체 유저 1티켓 지급"</i>`,
         replyToId
@@ -671,7 +722,7 @@ export async function POST(request: NextRequest) {
         const docId = getMachineDocId(idx);
         const machineLabel = getMachineLabel(idx);
         const freshItems = createSingleMachineItems(idx, now + idx * 10);
-        const summary = `📦 운영자(텔레그램)가 [${idx + 1}번 뽑기판] ${machineLabel}을(를) 리필했습니다!`;
+        const summary = `📦 운영자(텔레그램)가 [${idx + 1}번 가챠판] ${machineLabel}을(를) 리필했습니다!`;
 
         await col.updateOne(
           { _id: docId as any },
@@ -701,13 +752,13 @@ export async function POST(request: NextRequest) {
         await sendTelegramReply(
           token,
           senderChatId,
-          `📦 <b>${requestedSlotNum}번 뽑기판</b>(${getMachineLabel(requestedSlotNum - 1)})은 이미 상품이 채워져 있습니다! (전체 ${totalStock}/${GACHA_TOTAL_SLOTS}개)${lockNote}`,
+          `📦 <b>${requestedSlotNum}번 가챠판</b>(${getMachineLabel(requestedSlotNum - 1)})은 이미 상품이 채워져 있습니다! (전체 ${totalStock}/${GACHA_TOTAL_SLOTS}개)${lockNote}`,
           replyToId
         );
         return NextResponse.json({ ok: true });
       }
 
-      const logMsg = `📦 운영자(텔레그램)가 ${refilled.length}개 뽑기판(${refilled.join(', ')})을 리필했습니다! (전체 ${totalStock}/${GACHA_TOTAL_SLOTS}개)`;
+      const logMsg = `📦 운영자(텔레그램)가 ${refilled.length}개 가챠판(${refilled.join(', ')})을 리필했습니다! (전체 ${totalStock}/${GACHA_TOTAL_SLOTS}개)`;
       await recordGachaLog(db, {
         type: 'admin_refill',
         member: '관리자(텔레그램)',
@@ -721,7 +772,7 @@ export async function POST(request: NextRequest) {
       await sendTelegramReply(
         token,
         senderChatId,
-        `✅ <b>뽑기판 리필 완료!</b>\n` +
+        `✅ <b>가챠판 리필 완료!</b>\n` +
           `• 보충: <b>${refilled.length}개</b> (전체 <b>${totalStock}/${GACHA_TOTAL_SLOTS}개</b>)${lockNote}\n\n` +
           `${formatMachineStatusList(updatedMachines)}`,
         replyToId
@@ -754,7 +805,7 @@ export async function POST(request: NextRequest) {
           quaternion: [0, 0, 0, 1] as [number, number, number, number],
           isInitialState: true,
         }));
-        const summary = `🔄 운영자(텔레그램)가 [${idx + 1}번 뽑기판] ${machineLabel}을(를) 중앙 정위치로 재정렬했습니다.`;
+        const summary = `🔄 운영자(텔레그램)가 [${idx + 1}번 가챠판] ${machineLabel}을(를) 중앙 정위치로 재정렬했습니다.`;
 
         await col.updateOne(
           { _id: docId as any },
@@ -783,13 +834,13 @@ export async function POST(request: NextRequest) {
         await sendTelegramReply(
           token,
           senderChatId,
-          `📦 <b>${requestedSlotNum}번 뽑기판</b>에 재정렬할 상품이 없습니다. <b>${requestedSlotNum}번 리필</b>이라고 입력하면 채워집니다!${lockNote}`,
+          `📦 <b>${requestedSlotNum}번 가챠판</b>에 재정렬할 상품이 없습니다. <b>${requestedSlotNum}번 리필</b>이라고 입력하면 채워집니다!${lockNote}`,
           replyToId
         );
         return NextResponse.json({ ok: true });
       }
 
-      const logMsg = `🔄 운영자(텔레그램)가 ${resetDone.length}개 뽑기판(${resetDone.join(', ')})을 정위치로 재정렬했습니다.`;
+      const logMsg = `🔄 운영자(텔레그램)가 ${resetDone.length}개 가챠판(${resetDone.join(', ')})을 정위치로 재정렬했습니다.`;
       await recordGachaLog(db, {
         type: 'admin_reset',
         member: '관리자(텔레그램)',
@@ -803,7 +854,7 @@ export async function POST(request: NextRequest) {
       await sendTelegramReply(
         token,
         senderChatId,
-        `✅ <b>뽑기판 재정렬 완료!</b>\n` +
+        `✅ <b>가챠판 재정렬 완료!</b>\n` +
           `• 정위치 복구: <b>${resetDone.length}개</b>${lockNote}\n\n` +
           `${formatMachineStatusList(updatedMachines)}`,
         replyToId

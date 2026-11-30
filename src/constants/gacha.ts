@@ -1,7 +1,7 @@
 import { GachaBoxItem, GachaColorTheme } from '@/types/gacha';
 
 /**
- * UFO 브릿지 크레인 (2-Bar 하시와타시) + 인형 뽑기 + 밀판 물리 및 스테이지 상수
+ * UFO 브릿지 크레인 (2-Bar 하시와타시) + 인형 가챠 + 밀판 물리 및 스테이지 상수
  * Three.js, Rapier3D, Jolt-Physics 및 서버가 동일한 좌표계와 치수를 사용하도록 단일 소스에서 관리
  */
 export const GACHA_PHYSICS = {
@@ -324,7 +324,7 @@ export function getBoxRewardAmount(slotIndex: number): number {
 }
 
 /**
- * 개별 뽑기판(1판 1상품) 중앙 정위치 안착 좌표 반환 (x = 0, z = 0)
+ * 개별 가챠판(1판 1상품) 중앙 정위치 안착 좌표 반환 (x = 0, z = 0)
  */
 export function getRestingBoxPosition(
   slotIndex: number,
@@ -372,7 +372,7 @@ export const GACHA_SLOT_LABELS = [
   '시노부 피규어 #12',
   '마키마 인형 #13',
   '포켓몬 밀판 #14',
-  '캡슐토이 뽑기 #15',
+  '캡슐토이 가챠 #15',
 ] as const;
 
 export const GACHA_SLOT_SHORT_LABELS = [
@@ -413,7 +413,7 @@ export const GACHA_SLOT_DIFFICULTY_TEXT = [
 
 export function getMachineLabel(machineIndex: number): string {
   const safeIdx = normalizeMachineIndex(machineIndex, 0);
-  return GACHA_SLOT_LABELS[safeIdx] || `미스터리 뽑기 #${safeIdx + 1}`;
+  return GACHA_SLOT_LABELS[safeIdx] || `미스터리 가챠 #${safeIdx + 1}`;
 }
 
 export function createBoxForSlot(

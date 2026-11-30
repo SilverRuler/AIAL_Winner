@@ -98,7 +98,7 @@ export async function POST(request: NextRequest) {
       const fresh = await getOrInitMachineState(db, machineIndex);
       return NextResponse.json({
         success: false,
-        message: '뽑기 기계 상태를 찾을 수 없어 초기화되었습니다.',
+        message: '가챠 기계 상태를 찾을 수 없어 초기화되었습니다.',
         machine: sanitizeMachineForClient(fresh),
       }, { status: 404 });
     }
@@ -110,7 +110,7 @@ export async function POST(request: NextRequest) {
 
     if (!isSameTurn || !withinGrace) {
       return NextResponse.json(
-        { success: false, message: '유효하지 않거나 만료된 뽑기 턴입니다.' },
+        { success: false, message: '유효하지 않거나 만료된 가챠 턴입니다.' },
         { status: 409 }
       );
     }
@@ -167,7 +167,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 당첨 처리 (자동 리필 없음: 운영자가 '뽑기판 리필' 버튼으로 직접 리필)
+    // 당첨 처리 (자동 리필 없음: 운영자가 '가챠판 리필' 버튼으로 직접 리필)
     const wonRecords: GachaWinRecord[] = [];
     for (let i = 0; i < wonBoxes.length; i++) {
       const won = wonBoxes[i];
@@ -195,7 +195,7 @@ export async function POST(request: NextRequest) {
       await db.collection('gacha_wins').insertMany(wonRecords.map((r) => ({ ...r, _id: r.id as any })));
     }
 
-    // 연속 뽑기 세션 잔여 횟수 계산
+    // 연속 가챠 세션 잔여 횟수 계산
     const totalPlays = Math.max(1, Number(lock.totalPlays) || 1);
     const prevRemaining = Math.max(1, Number(lock.remainingPlays) || 1);
     const prevShotIndex = Math.max(1, Number(lock.shotIndex) || 1);
@@ -207,7 +207,7 @@ export async function POST(request: NextRequest) {
     const sessionContinue = nextRemaining > 0 && remainingItems.length > 0;
     const nextShotIndex = prevShotIndex + 1;
 
-    // 도중에 모든 상품이 완판되어 연속 뽑기가 조기 종료된 경우 미사용 유료 티켓 자동 환불
+    // 도중에 모든 상품이 완판되어 연속 가챠가 조기 종료된 경우 미사용 유료 티켓 자동 환불
     let refundedTickets = 0;
     if (nextRemaining > 0 && remainingItems.length === 0) {
       const usedShots = totalPlays - nextRemaining;
@@ -231,11 +231,11 @@ export async function POST(request: NextRequest) {
     const progressTag = totalPlays > 1 ? ` (${prevShotIndex}/${totalPlays}회)` : '';
     const refundNote =
       refundedTickets > 0
-        ? ` · 미사용 뽑기권 ${refundedTickets}장 자동 환불${afterTickets !== null ? ` (잔여 ${afterTickets}장)` : ''}`
+        ? ` · 미사용 가챠권 ${refundedTickets}장 자동 환불${afterTickets !== null ? ` (잔여 ${afterTickets}장)` : ''}`
         : '';
     const actionSummary =
       wonRecords.length > 0
-        ? `🎉 [${machineIndex + 1}번 뽑기판] ${member}님이 ${wonRecords.map((w) => w.boxLabel).join(', ')} 뽑기에 성공! (${
+        ? `🎉 [${machineIndex + 1}번 가챠판] ${member}님이 ${wonRecords.map((w) => w.boxLabel).join(', ')} 가챠에 성공! (${
             remainingItems.length > 0 ? `남은 재고 ${remainingItems.length}개` : '품절 · 리필 대기'
           }${refundNote})`
         : `[${machineIndex + 1}번 ${machineLabel}] ${member}님이 크레인을 조작하여 위치를 움직였습니다.${progressTag}`;
@@ -297,7 +297,7 @@ export async function POST(request: NextRequest) {
       createdAt: now,
     });
 
-    // 누군가가 뽑기에 성공하면 관리자에게 텔레그램 즉시 알람 발송 (전체 6개 뽑기판 합산 재고 포함)
+    // 누군가가 가챠에 성공하면 관리자에게 텔레그램 즉시 알람 발송 (전체 6개 가챠판 합산 재고 포함)
     if (wonRecords.length > 0) {
       try {
         const allMachinesAfter = await getAllMachineStates(db);
@@ -316,11 +316,11 @@ export async function POST(request: NextRequest) {
         );
         const stockLine =
           totalRemainingAcrossAll === 0
-            ? `📦 <b>전체 ${GACHA_TOTAL_SLOTS}개 뽑기판 재고가 0개입니다! (전량 완판 - 리필 필요)</b>`
-            : `📦 <b>[${machineIndex + 1}번 뽑기판] 품절 · 전체 잔여 재고: ${totalRemainingAcrossAll}/${GACHA_TOTAL_SLOTS}개</b>`;
+            ? `📦 <b>전체 ${GACHA_TOTAL_SLOTS}개 가챠판 재고가 0개입니다! (전량 완판 - 리필 필요)</b>`
+            : `📦 <b>[${machineIndex + 1}번 가챠판] 품절 · 전체 잔여 재고: ${totalRemainingAcrossAll}/${GACHA_TOTAL_SLOTS}개</b>`;
 
         const telegramText =
-          `🎉 <b>[AIAL Winner] UFO 뽑기 당첨 알림!</b>\n` +
+          `🎉 <b>[AIAL Winner] UFO 가챠 당첨 알림!</b>\n` +
           `━━━━━━━━━━━━━━━━━━\n` +
           `👤 <b>당첨 멤버:</b> <b>${member}</b>\n` +
           `🎁 <b>획득 상품:</b> [${machineIndex + 1}번 판] ${wonLabels} (${totalRewardSol} SOL)\n` +
@@ -368,7 +368,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error('Failed to finish gacha turn:', error);
     return NextResponse.json(
-      { success: false, message: '뽑기 결과 저장 중 오류가 발생했습니다.', error: error.message },
+      { success: false, message: '가챠 결과 저장 중 오류가 발생했습니다.', error: error.message },
       { status: 500 }
     );
   }

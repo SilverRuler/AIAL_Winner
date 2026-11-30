@@ -208,7 +208,7 @@ export async function POST(request: NextRequest) {
     await recordGachaLog(db, {
       type: 'attendance',
       member,
-      message: `📅 [출석보상] ${member}님이 일일 출석으로 뽑기권 +${ATTENDANCE_REWARD_TICKETS}장을 받았습니다! (보유 ${newTickets}장)`,
+      message: `📅 [출석보상] ${member}님이 일일 출석으로 가챠권 +${ATTENDANCE_REWARD_TICKETS}장을 받았습니다! (보유 ${newTickets}장)`,
       meta: {
         date: info.kstDate,
         slot: 'daily',
@@ -226,7 +226,7 @@ export async function POST(request: NextRequest) {
           `📅 <b>[AIAL Winner] 출석보상 알림</b>\n` +
           `━━━━━━━━━━━━━━━━━━\n` +
           `👤 <b>출석 멤버:</b> <b>${member}</b>\n` +
-          `🎟️ <b>지급된 뽑기권:</b> +${ATTENDANCE_REWARD_TICKETS}장 (보유 ${newTickets}장)\n` +
+          `🎟️ <b>지급된 가챠권:</b> +${ATTENDANCE_REWARD_TICKETS}장 (보유 ${newTickets}장)\n` +
           `⏰ <b>출석 시각:</b> ${info.kstDate} ${info.kstTime} (KST)\n` +
           `━━━━━━━━━━━━━━━━━━`;
         const teleResp = await fetch(`https://api.telegram.org/bot${teleToken}/sendMessage`, {
@@ -248,7 +248,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `🎉 ${member}님 출석보상 완료! 뽑기권 +${ATTENDANCE_REWARD_TICKETS}장이 지급되었습니다. (보유 ${newTickets}장)`,
+      message: `🎉 ${member}님 출석보상 완료! 가챠권 +${ATTENDANCE_REWARD_TICKETS}장이 지급되었습니다. (보유 ${newTickets}장)`,
       member,
       ticketsGranted: ATTENDANCE_REWARD_TICKETS,
       newTickets,

@@ -228,7 +228,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // 3. 식사배틀 + 뽑기 전체 신청 가능 리워드 집계 (실시간 DB 조회)
+    // 3. 식사배틀 + 가챠 전체 신청 가능 리워드 집계 (실시간 DB 조회)
     let mealAvailableWinsTotal = 0;
     let mealClaimable5WinsTotal = 0;
     let mealPendingSol = 0;

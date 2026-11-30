@@ -11,7 +11,7 @@ import { getClientIp, normalizeIp } from '@/lib/ip';
 
 /**
  * POST /api/gacha/exchange
- * 식사배틀 신청 가능 리워드 승점 1 WIN을 소모하여 UFO 뽑기권 5장으로 교환
+ * 식사배틀 신청 가능 리워드 승점 1 WIN을 소모하여 UFO 가챠권 5장으로 교환
  * - 식사배틀 총 WIN 수(meals.isWinner)는 그대로 유지
  * - 신청 가능 리워드 WIN(actualWins - rewardUsedWins - exchangedWins)이 1 이상일 때만 교환 허용 (마이너스 가불 차단)
  */
@@ -119,7 +119,7 @@ export async function POST(request: NextRequest) {
 
     const newTicketBalance = await grantGachaTickets(db, member, 5);
     const ticketsByMember = await getAllMemberTicketBalances(db);
-    const exchangeMessage = `🎟️ ${member}님의 승점 1WIN을 뽑기권 5장으로 교환했습니다! (현재 뽑기권 ${newTicketBalance}장 · 식사배틀 남은 신청 가능 WIN: ${availableMealWinsAfter})`;
+    const exchangeMessage = `🎟️ ${member}님의 승점 1WIN을 가챠권 5장으로 교환했습니다! (현재 가챠권 ${newTicketBalance}장 · 식사배틀 남은 신청 가능 WIN: ${availableMealWinsAfter})`;
 
     await recordGachaLog(db, {
       type: 'exchange',

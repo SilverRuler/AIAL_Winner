@@ -2009,6 +2009,7 @@ export default function Home() {
         mealDate={adminTargetMeal?.date || ''}
         mealSlot={adminTargetMeal?.slot || '점심'}
         isNoPhoto={Boolean(adminTargetMeal?.isNoPhoto)}
+        isJudged={Boolean(adminTargetMeal?.isWinner) || typeof adminTargetMeal?.score === 'number'}
         onConfirm={handleAdminConfirm}
       />
 

@@ -35,6 +35,8 @@ interface AdminAuthModalProps {
   mealDate?: string;
   mealSlot?: string;
   isNoPhoto?: boolean;
+  /** AI 심사(점수/승자)가 완료된 글은 사진 교체 불가 */
+  isJudged?: boolean;
 }
 
 export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
@@ -52,6 +54,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
   mealDate = '',
   mealSlot = '점심',
   isNoPhoto = false,
+  isJudged = false,
 }) => {
   const [adminId, setAdminId] = useState('');
   const [adminPw, setAdminPw] = useState('');
@@ -195,7 +198,9 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
               menuName,
               comment,
               member: canChangeMember ? member : undefined,
-              ...(newImageUrl ? { imageUrl: newImageUrl, exifTakenAt: newExifTakenAt } : {}),
+              ...(newImageUrl && !isJudged
+                ? { imageUrl: newImageUrl, exifTakenAt: newExifTakenAt }
+                : {}),
             }
           : undefined
       );
@@ -321,12 +326,40 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
                 </div>
               )}
 
-              {/* 사진 교체 */}
+              {/* 사진 교체 (AI 심사 완료 시에는 잠금) */}
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                  사진 {newImageUrl ? <span className="text-amber-400">(교체 예정)</span> : <span className="text-slate-500 font-medium">(변경 안 하려면 그대로 두세요)</span>}
+                  사진{' '}
+                  {isJudged ? (
+                    <span className="text-slate-500 font-medium">(심사 완료 · 교체 불가)</span>
+                  ) : newImageUrl ? (
+                    <span className="text-amber-400">(교체 예정)</span>
+                  ) : (
+                    <span className="text-slate-500 font-medium">(변경 안 하려면 그대로 두세요)</span>
+                  )}
                 </label>
 
+                {isJudged ? (
+                  <div className="flex items-start gap-2.5 p-2.5 bg-slate-950 rounded-xl border border-slate-800">
+                    <div className="w-20 h-20 rounded-lg overflow-hidden bg-slate-900 border border-slate-800 shrink-0 flex items-center justify-center">
+                      {isNoPhoto || !initialImageUrl ? (
+                        <span className="text-[10px] text-slate-500 text-center px-1">사진 없음</span>
+                      ) : (
+                        <img src={initialImageUrl} alt="현재 사진" className="w-full h-full object-cover opacity-60" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <p className="text-[11px] text-amber-300 font-bold flex items-center gap-1">
+                        <Lock className="w-3 h-3 shrink-0" />
+                        <span>AI 심사가 완료된 사진입니다</span>
+                      </p>
+                      <p className="text-[10px] text-slate-500 leading-relaxed">
+                        점수가 이 사진을 기준으로 산출되었기 때문에 사진은 교체할 수 없습니다.
+                        메뉴 이름과 코멘트는 아래에서 수정할 수 있습니다.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
                 <div className="flex items-start gap-2.5 p-2.5 bg-slate-950 rounded-xl border border-slate-800">
                   <div className="w-20 h-20 rounded-lg overflow-hidden bg-slate-900 border border-slate-800 shrink-0 flex items-center justify-center">
                     {newImageUrl ? (
@@ -388,22 +421,27 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
                     )}
                   </div>
                 </div>
+                )}
 
-                <input
-                  ref={cameraInputRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  onChange={(e) => handlePickImage(e.target.files?.[0], true)}
-                />
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => handlePickImage(e.target.files?.[0], false)}
-                />
+                {!isJudged && (
+                  <>
+                    <input
+                      ref={cameraInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => handlePickImage(e.target.files?.[0], true)}
+                    />
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handlePickImage(e.target.files?.[0], false)}
+                    />
+                  </>
+                )}
               </div>
 
               {/* 메뉴 이름 */}

@@ -520,6 +520,21 @@ export async function PATCH(request: NextRequest) {
         );
       }
 
+      // AI 심사가 끝난 게시글은 사진 교체 금지 — 점수/승자 판정이 심사 당시 사진을
+      // 기준으로 산출된 것이므로, 사진만 바뀌면 점수와 사진이 불일치하게 된다.
+      const alreadyJudged =
+        Boolean(targetMeal?.isWinner) || typeof targetMeal?.score === 'number';
+      if (alreadyJudged) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              'AI 심사가 완료된 게시글은 사진을 교체할 수 없습니다. (메뉴 이름과 코멘트는 수정 가능합니다)',
+          },
+          { status: 400 }
+        );
+      }
+
       const effDate = String(targetMeal?.date || '');
       const effSlot = String(updateFields.slot ?? targetMeal?.slot ?? '점심');
 

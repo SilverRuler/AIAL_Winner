@@ -1048,7 +1048,13 @@ export default function Home() {
   const handleAdminConfirm = async (
     adminId: string,
     adminPw: string,
-    editData?: { menuName: string; comment: string; member?: string }
+    editData?: {
+      menuName: string;
+      comment: string;
+      member?: string;
+      imageUrl?: string;
+      exifTakenAt?: string;
+    }
   ) => {
     if (!adminTargetMeal) return;
 
@@ -1103,6 +1109,9 @@ export default function Home() {
           menuName: editData.menuName,
           comment: editData.comment,
           ...(editData.member !== undefined ? { member: editData.member } : {}),
+          ...(editData.imageUrl
+            ? { imageUrl: editData.imageUrl, exifTakenAt: editData.exifTakenAt }
+            : {}),
           ...(hasAdminCreds ? { adminId, adminPw } : {}),
         }),
       });
@@ -1114,6 +1123,16 @@ export default function Home() {
       const nextMenuName = data.updatedFields?.menuName ?? (editData.menuName.trim() || '오늘의 한 끼');
       const nextComment = data.updatedFields?.comment ?? editData.comment.trim();
       const nextMember = data.updatedFields?.member ?? adminTargetMeal.member;
+      // 사진을 교체한 경우에만 서버가 반환한 최종 이미지 URL/EXIF를 반영
+      const nextImageFields = data.updatedFields?.imageUrl
+        ? {
+            imageUrl: data.updatedFields.imageUrl as string,
+            isNoPhoto: false,
+            ...(data.updatedFields.exifTakenAt
+              ? { exifTakenAt: data.updatedFields.exifTakenAt as string }
+              : {}),
+          }
+        : {};
 
       setMeals((prev) => {
         const updated = prev.map((m) =>
@@ -1123,6 +1142,7 @@ export default function Home() {
                 menuName: nextMenuName,
                 comment: nextComment,
                 member: nextMember,
+                ...nextImageFields,
               }
             : m
         );
@@ -1137,6 +1157,7 @@ export default function Home() {
               menuName: nextMenuName,
               comment: nextComment,
               member: nextMember,
+              ...nextImageFields,
             }
           : prev
       );
@@ -1984,6 +2005,10 @@ export default function Home() {
         initialMenuName={adminTargetMeal?.menuName || ''}
         initialComment={adminTargetMeal?.comment || ''}
         initialMember={adminTargetMeal?.member || ''}
+        initialImageUrl={adminTargetMeal?.imageUrl || ''}
+        mealDate={adminTargetMeal?.date || ''}
+        mealSlot={adminTargetMeal?.slot || '점심'}
+        isNoPhoto={Boolean(adminTargetMeal?.isNoPhoto)}
         onConfirm={handleAdminConfirm}
       />
 

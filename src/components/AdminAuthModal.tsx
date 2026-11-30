@@ -1,8 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
-import { X, Lock, AlertCircle, Loader2, ShieldCheck, UserCheck } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { X, Lock, AlertCircle, Loader2, ShieldCheck, UserCheck, Camera, ImageUp, Trash2 } from 'lucide-react';
 import { MEMBERS } from '@/constants/members';
+import { MealSlot } from '@/types/meal';
+import { compressImageToDataUrl } from '@/lib/storage';
+import { validateMealImageExif } from '@/lib/exif';
 
 export type AdminActionType = 'delete' | 'edit';
 
@@ -16,11 +19,22 @@ interface AdminAuthModalProps {
   onConfirm: (
     adminId: string,
     adminPw: string,
-    editData?: { menuName: string; comment: string; member?: string }
+    editData?: {
+      menuName: string;
+      comment: string;
+      member?: string;
+      imageUrl?: string;
+      exifTakenAt?: string;
+    }
   ) => Promise<void>;
   initialMenuName?: string;
   initialComment?: string;
   initialMember?: string;
+  // 사진 교체 지원용 (대상 게시글의 기존 사진/날짜/타임대)
+  initialImageUrl?: string;
+  mealDate?: string;
+  mealSlot?: string;
+  isNoPhoto?: boolean;
 }
 
 export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
@@ -34,6 +48,10 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
   initialMenuName = '',
   initialComment = '',
   initialMember = '',
+  initialImageUrl = '',
+  mealDate = '',
+  mealSlot = '점심',
+  isNoPhoto = false,
 }) => {
   const [adminId, setAdminId] = useState('');
   const [adminPw, setAdminPw] = useState('');
@@ -42,6 +60,14 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
   const [member, setMember] = useState(initialMember);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  // 사진 교체 상태
+  const [newImageUrl, setNewImageUrl] = useState('');
+  const [newExifTakenAt, setNewExifTakenAt] = useState('');
+  const [isProcessingImage, setIsProcessingImage] = useState(false);
+  const [imageNotice, setImageNotice] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   // 세션/로컬스토리지에 이미 관리자 로그인 되어있는지 확인
   const hasSavedAdminSession = React.useMemo(() => {
@@ -67,8 +93,60 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
       setComment(initialComment);
       setMember(initialMember);
       setErrorMsg('');
+      setNewImageUrl('');
+      setNewExifTakenAt('');
+      setImageNotice('');
+      setIsProcessingImage(false);
     }
   }, [isOpen, initialMenuName, initialComment, initialMember]);
+
+  // 교체할 사진 선택 — 신규 등록과 동일한 EXIF/타임대 검증을 거친 뒤 압축해서 보관
+  const handlePickImage = async (file: File | undefined, isDirectCamera: boolean) => {
+    if (!file) return;
+    setErrorMsg('');
+    setImageNotice('');
+    setIsProcessingImage(true);
+    try {
+      const exifCheck = await validateMealImageExif(
+        file,
+        mealDate,
+        (mealSlot || '점심') as MealSlot,
+        isDirectCamera
+      );
+
+      if (!exifCheck.isValid) {
+        setErrorMsg(
+          exifCheck.errorMessage ||
+            `해당 타임대(${mealDate} ${mealSlot})에 촬영된 사진이 아닙니다.`
+        );
+        setNewImageUrl('');
+        setNewExifTakenAt('');
+        return;
+      }
+
+      const dataUrl = await compressImageToDataUrl(file);
+      if (!dataUrl) {
+        setErrorMsg('이미지 처리에 실패했습니다. 다른 사진으로 시도해주세요.');
+        return;
+      }
+
+      setNewImageUrl(dataUrl);
+      const takenAt =
+        exifCheck.photoDate && exifCheck.photoTime
+          ? `${exifCheck.photoDate} ${exifCheck.photoTime}`
+          : '';
+      setNewExifTakenAt(takenAt);
+      setImageNotice(
+        takenAt ? `촬영 일시 확인됨: ${takenAt}` : '사진이 선택되었습니다.'
+      );
+    } catch (err: any) {
+      setErrorMsg(err?.message || '이미지 처리 중 오류가 발생했습니다.');
+    } finally {
+      setIsProcessingImage(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (cameraInputRef.current) cameraInputRef.current.value = '';
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -113,7 +191,12 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
         effAdminId,
         effAdminPw,
         actionType === 'edit'
-          ? { menuName, comment, member: canChangeMember ? member : undefined }
+          ? {
+              menuName,
+              comment,
+              member: canChangeMember ? member : undefined,
+              ...(newImageUrl ? { imageUrl: newImageUrl, exifTakenAt: newExifTakenAt } : {}),
+            }
           : undefined
       );
       onClose();
@@ -238,6 +321,91 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
                 </div>
               )}
 
+              {/* 사진 교체 */}
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-1.5">
+                  사진 {newImageUrl ? <span className="text-amber-400">(교체 예정)</span> : <span className="text-slate-500 font-medium">(변경 안 하려면 그대로 두세요)</span>}
+                </label>
+
+                <div className="flex items-start gap-2.5 p-2.5 bg-slate-950 rounded-xl border border-slate-800">
+                  <div className="w-20 h-20 rounded-lg overflow-hidden bg-slate-900 border border-slate-800 shrink-0 flex items-center justify-center">
+                    {newImageUrl ? (
+                      <img src={newImageUrl} alt="교체할 사진" className="w-full h-full object-cover" />
+                    ) : isNoPhoto || !initialImageUrl ? (
+                      <span className="text-[10px] text-slate-500 text-center px-1">사진 없음</span>
+                    ) : (
+                      <img src={initialImageUrl} alt="현재 사진" className="w-full h-full object-cover" />
+                    )}
+                  </div>
+
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        disabled={isProcessingImage}
+                        onClick={() => cameraInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[11px] font-bold hover:bg-emerald-500/30 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>카메라 촬영</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isProcessingImage}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-bold hover:bg-slate-700 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <ImageUp className="w-3.5 h-3.5" />
+                        <span>사진 선택</span>
+                      </button>
+                      {newImageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNewImageUrl('');
+                            setNewExifTakenAt('');
+                            setImageNotice('');
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-300 text-[11px] font-bold hover:bg-rose-500/25 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>취소</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {isProcessingImage ? (
+                      <p className="text-[11px] text-amber-300 flex items-center gap-1">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <span>사진 검증 중...</span>
+                      </p>
+                    ) : imageNotice ? (
+                      <p className="text-[11px] text-emerald-300">{imageNotice}</p>
+                    ) : (
+                      <p className="text-[10px] text-slate-500 leading-relaxed">
+                        신규 등록과 동일하게 <strong className="text-slate-400">{mealDate} {mealSlot}</strong> 타임대에 촬영된 원본 사진만 올릴 수 있습니다.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => handlePickImage(e.target.files?.[0], true)}
+                />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => handlePickImage(e.target.files?.[0], false)}
+                />
+              </div>
+
               {/* 메뉴 이름 */}
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">
@@ -311,8 +479,8 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
-              className={`px-4 py-2 rounded-xl text-xs font-bold text-white transition-all flex items-center space-x-1.5 cursor-pointer ${
+              disabled={isSubmitting || isProcessingImage}
+              className={`px-4 py-2 rounded-xl text-xs font-bold text-white transition-all flex items-center space-x-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                 actionType === 'delete'
                   ? 'bg-rose-600 hover:bg-rose-500'
                   : 'bg-amber-500 text-slate-950 hover:bg-amber-400'

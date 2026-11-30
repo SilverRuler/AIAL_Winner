@@ -71,6 +71,77 @@ function attachDeviceCookie(response: NextResponse, request: NextRequest, device
   });
 }
 
+/**
+ * 카메라 원본 촬영 일시(EXIF)가 해당 날짜/타임대에 맞는지 검증.
+ * 신규 등록(POST)과 사진 수정(PATCH)이 완전히 동일한 규칙을 쓰도록 공용 helper로 분리.
+ * @returns 문제가 있으면 에러 메시지, 통과하면 null
+ */
+function validateExifAgainstSlot(
+  exifTakenAt: unknown,
+  mealDate: string,
+  targetSlot: string
+): string | null {
+  if (!exifTakenAt || typeof exifTakenAt !== 'string') {
+    return '카메라 원본 촬영 정보(EXIF)가 확인되지 않는 사진(카톡 다운로드, 스크린샷 등)은 등록할 수 없습니다.';
+  }
+
+  const exifMatch = exifTakenAt.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}):(\d{2})/);
+  if (!exifMatch) {
+    return '유효하지 않은 촬영 일시 형식입니다.';
+  }
+
+  const [, photoDate, hoursStr, minsStr] = exifMatch;
+  if (photoDate !== mealDate) {
+    return `해당 타임대에 촬영된 사진이 아닙니다 : ${exifTakenAt}`;
+  }
+
+  const totalMins = parseInt(hoursStr, 10) * 60 + parseInt(minsStr, 10);
+  let minAllowed = 0;
+  let maxAllowed = 0;
+  if (targetSlot === '아침') {
+    minAllowed = 270;
+    maxAllowed = 630;
+  } else if (targetSlot === '점심') {
+    minAllowed = 630;
+    maxAllowed = 840;
+  } else if (targetSlot === '저녁') {
+    minAllowed = 990;
+    maxAllowed = 1350;
+  }
+
+  if (totalMins < minAllowed || totalMins > maxAllowed) {
+    return `해당 타임대에 촬영된 사진이 아닙니다 : ${exifTakenAt}`;
+  }
+
+  return null;
+}
+
+/**
+ * data: URL 이미지를 oci2 이미지 스토리지에 업로드하고 영구 URL을 반환.
+ * 업로드 실패 시 원본 data URL을 그대로 반환해 등록/수정 자체가 실패하지 않도록 함.
+ */
+async function uploadImageToStorage(
+  rawImageUrl: string,
+  mealDate: string,
+  mealId: string
+): Promise<string> {
+  if (!rawImageUrl.startsWith('data:image/')) return rawImageUrl;
+  try {
+    const uploadResp = await fetch('https://oci2.silverruler.xyz/api/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date: mealDate, mealId, imageBase64: rawImageUrl }),
+    });
+    if (uploadResp.ok) {
+      const uploadData = await uploadResp.json();
+      if (uploadData.success && uploadData.url) return uploadData.url;
+    }
+  } catch (uploadErr) {
+    console.warn('Image upload to oci2 failed, falling back to original imageUrl:', uploadErr);
+  }
+  return rawImageUrl;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
@@ -209,74 +280,16 @@ export async function POST(request: NextRequest) {
     // 카메라 원본 촬영 일시(EXIF) 및 타임대 일치 서버 레벨 이중 검증 (사진이 첨부된 일반 등록 시 적용)
     // 사내 MDM 등으로 사진 없이 글만 올리는 경우(noPhotoMode) 및 관리자(isAdmin)는 EXIF 검증 생략
     if (!isAdmin && !noPhotoMode) {
-      if (!exifTakenAt || typeof exifTakenAt !== 'string') {
-        return NextResponse.json(
-          { success: false, message: '카메라 원본 촬영 정보(EXIF)가 확인되지 않는 사진(카톡 다운로드, 스크린샷 등)은 등록할 수 없습니다.' },
-          { status: 400 }
-        );
-      }
-
-      const exifMatch = exifTakenAt.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}):(\d{2})/);
-      if (!exifMatch) {
-        return NextResponse.json(
-          { success: false, message: '유효하지 않은 촬영 일시 형식입니다.' },
-          { status: 400 }
-        );
-      }
-
-      const [, photoDate, hoursStr, minsStr] = exifMatch;
-      if (photoDate !== mealDate) {
-        return NextResponse.json(
-          { success: false, message: `해당 타임대에 촬영된 사진이 아닙니다 : ${exifTakenAt}` },
-          { status: 400 }
-        );
-      }
-
-      const totalMins = parseInt(hoursStr, 10) * 60 + parseInt(minsStr, 10);
-      let minAllowed = 0;
-      let maxAllowed = 0;
-      if (targetSlot === '아침') {
-        minAllowed = 270;
-        maxAllowed = 630;
-      } else if (targetSlot === '점심') {
-        minAllowed = 630;
-        maxAllowed = 840;
-      } else if (targetSlot === '저녁') {
-        minAllowed = 990;
-        maxAllowed = 1350;
-      }
-
-      if (totalMins < minAllowed || totalMins > maxAllowed) {
-        return NextResponse.json(
-          { success: false, message: `해당 타임대에 촬영된 사진이 아닙니다 : ${exifTakenAt}` },
-          { status: 400 }
-        );
+      const exifError = validateExifAgainstSlot(exifTakenAt, mealDate, targetSlot);
+      if (exifError) {
+        return NextResponse.json({ success: false, message: exifError }, { status: 400 });
       }
     }
 
     // oci2 이미지 스토리지 연동 (/root/AIAL_Winner/related/meal-battle/winner_aial/YYYY-MM-DD/) — 사진 미첨부(MDM) 시 /mdm.jpg 기본 적용
-    let finalImageUrl = noPhotoMode ? '/mdm.jpg' : rawImageUrl;
-    if (!noPhotoMode && rawImageUrl.startsWith('data:image/')) {
-      try {
-        const uploadResp = await fetch('https://oci2.silverruler.xyz/api/upload', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            date: mealDate,
-            mealId,
-            imageBase64: rawImageUrl,
-          }),
-        });
-        if (uploadResp.ok) {
-          const uploadData = await uploadResp.json();
-          if (uploadData.success && uploadData.url) {
-            finalImageUrl = uploadData.url;
-          }
-        }
-      } catch (uploadErr) {
-        console.warn('Image upload to oci2 failed, falling back to original imageUrl:', uploadErr);
-      }
-    }
+    const finalImageUrl = noPhotoMode
+      ? '/mdm.jpg'
+      : await uploadImageToStorage(rawImageUrl, mealDate, mealId);
 
     // 클라이언트 IP, User-Agent 및 기기 식별 쿠키 추출 (몽고디비 내부 기록용, UI 비공개)
     const identity = extractRequestIdentity(request);
@@ -422,7 +435,7 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   try {
     const body = await request.json();
-    const { id, menuName, comment, slot, member, adminId, adminPw } = body;
+    const { id, menuName, comment, slot, member, imageUrl, exifTakenAt, adminId, adminPw } = body;
 
     if (!id) {
       return NextResponse.json(
@@ -495,6 +508,44 @@ export async function PATCH(request: NextRequest) {
     // 작성 멤버 및 타임대 변경은 관리자 권한에서만 허용
     if (isAdmin && slot !== undefined) updateFields.slot = slot;
     if (isAdmin && member !== undefined) updateFields.member = String(member).trim();
+
+    // 사진 교체 — 신규 등록(POST)과 동일한 EXIF/타임대 검증을 적용해
+    // "수정"을 통해 촬영 시간대 규칙을 우회하지 못하도록 막는다.
+    const rawNewImage = typeof imageUrl === 'string' ? imageUrl.trim() : '';
+    if (rawNewImage) {
+      if (!rawNewImage.startsWith('data:image/')) {
+        return NextResponse.json(
+          { success: false, message: '유효하지 않은 이미지 형식입니다.' },
+          { status: 400 }
+        );
+      }
+
+      const effDate = String(targetMeal?.date || '');
+      const effSlot = String(updateFields.slot ?? targetMeal?.slot ?? '점심');
+
+      if (!isAdmin) {
+        const exifError = validateExifAgainstSlot(exifTakenAt, effDate, effSlot);
+        if (exifError) {
+          return NextResponse.json({ success: false, message: exifError }, { status: 400 });
+        }
+      }
+
+      // 기존 파일을 덮지 않도록 수정 시각을 접미사로 붙여 새 파일로 저장
+      const uploadedUrl = await uploadImageToStorage(rawNewImage, effDate, `${id}_edit_${Date.now()}`);
+      if (uploadedUrl.startsWith('data:image/')) {
+        return NextResponse.json(
+          { success: false, message: '이미지 업로드에 실패했습니다. 잠시 후 다시 시도해주세요.' },
+          { status: 502 }
+        );
+      }
+
+      updateFields.imageUrl = uploadedUrl;
+      updateFields.isNoPhoto = false;
+      if (typeof exifTakenAt === 'string' && exifTakenAt.trim()) {
+        updateFields.exifTakenAt = isAdmin ? `${exifTakenAt} (관리자 수정)` : exifTakenAt;
+      }
+      updateFields.imageEditedAt = Date.now();
+    }
 
     if (db) {
       await db.collection('meals').updateOne(

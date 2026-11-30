@@ -315,7 +315,7 @@ export const GACHA_DEFAULT_REWARD_AMOUNT = 0.01;
  */
 export const GACHA_SLOT_REWARD_AMOUNTS = [
   0.0015, 0.001, 0.0025, 0.001, 0.001, 0.002,
-  0.0025, 0.001, 0.002, 0.003, 0.001, 0.0015, 0.001, 0.001, 0.003,
+  0.0025, 0.001, 0.002, 0.003, 0.001, 0.0015, 0.001, 0.001, 0.005,
 ] as const;
 
 export function getBoxRewardAmount(slotIndex: number): number {

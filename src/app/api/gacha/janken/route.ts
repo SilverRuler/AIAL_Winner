@@ -70,6 +70,12 @@ export async function POST(request: NextRequest) {
           { status: 503 }
         );
       }
+      if ((machineOps.suspendedMinigames || []).includes('janken')) {
+        return NextResponse.json(
+          { success: false, suspended: true, message: '짱켄맨은 현재 운영 중단(점검중) 상태입니다.' },
+          { status: 503 }
+        );
+      }
 
       const now = Date.now();
       const ticketRes = await db.collection('gacha_tickets').findOneAndUpdate(

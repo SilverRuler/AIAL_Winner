@@ -160,9 +160,22 @@ export async function getAllMemberTicketBalances(db: Db): Promise<Record<string,
 export interface GachaMachineOps {
   suspended: boolean;
   suspendedMachines: number[];
+  /**
+   * 머신 인덱스가 없는 별도 미니게임(777 슬롯머신/짱켄맨/파친코)의 개별 운영 중단 목록.
+   * 뽑기판(0..14)과 달리 인덱스로 표현할 수 없어 키 문자열로 관리한다.
+   */
+  suspendedMinigames: GachaMinigameKey[];
   updatedAt: number;
   updatedBy?: string;
 }
+
+export type GachaMinigameKey = 'slot' | 'janken' | 'pachinko';
+export const GACHA_MINIGAME_KEYS: GachaMinigameKey[] = ['slot', 'janken', 'pachinko'];
+export const GACHA_MINIGAME_LABELS: Record<GachaMinigameKey, string> = {
+  slot: '777 슬롯머신',
+  janken: '짱켄맨',
+  pachinko: '파친코',
+};
 
 const gOpsCache = globalThis as unknown as {
   __aialMachineOpsCache?: { value: GachaMachineOps; fetchedAt: number };
@@ -178,6 +191,16 @@ function normalizeSuspendedMachines(raw: unknown): number[] {
   return Array.from(set).sort((a, b) => a - b);
 }
 
+function normalizeSuspendedMinigames(raw: unknown): GachaMinigameKey[] {
+  if (!Array.isArray(raw)) return [];
+  const set = new Set<GachaMinigameKey>();
+  for (const v of raw) {
+    const k = String(v) as GachaMinigameKey;
+    if (GACHA_MINIGAME_KEYS.includes(k)) set.add(k);
+  }
+  return Array.from(set);
+}
+
 export async function getGachaMachineOps(db: Db): Promise<GachaMachineOps> {
   try {
     const doc = (await db
@@ -186,14 +209,56 @@ export async function getGachaMachineOps(db: Db): Promise<GachaMachineOps> {
     const ops: GachaMachineOps = {
       suspended: Boolean(doc?.suspended),
       suspendedMachines: normalizeSuspendedMachines(doc?.suspendedMachines),
+      suspendedMinigames: normalizeSuspendedMinigames(doc?.suspendedMinigames),
       updatedAt: typeof doc?.updatedAt === 'number' ? doc.updatedAt : 0,
       updatedBy: typeof doc?.updatedBy === 'string' ? doc.updatedBy : undefined,
     };
     gOpsCache.__aialMachineOpsCache = { value: ops, fetchedAt: Date.now() };
     return ops;
   } catch {
-    return { suspended: false, suspendedMachines: [], updatedAt: 0 };
+    return { suspended: false, suspendedMachines: [], suspendedMinigames: [], updatedAt: 0 };
   }
+}
+
+/**
+ * 개별 미니게임(777/짱켄맨/파친코) 운영 중단 / 재개 설정
+ */
+export async function setMinigameSuspended(
+  db: Db,
+  key: GachaMinigameKey,
+  suspended: boolean,
+  updatedBy = 'admin'
+): Promise<GachaMachineOps> {
+  const now = Date.now();
+  const prev = await getGachaMachineOps(db);
+  const set = new Set(prev.suspendedMinigames);
+  if (suspended) set.add(key);
+  else set.delete(key);
+  const nextSuspendedMinigames = Array.from(set);
+
+  await db.collection('gacha_settings').updateOne(
+    { _id: 'machine_ops' as any },
+    {
+      $set: {
+        suspended: prev.suspended,
+        suspendedMachines: prev.suspendedMachines,
+        suspendedMinigames: nextSuspendedMinigames,
+        updatedAt: now,
+        updatedBy,
+      },
+    },
+    { upsert: true }
+  );
+
+  const ops: GachaMachineOps = {
+    suspended: prev.suspended,
+    suspendedMachines: prev.suspendedMachines,
+    suspendedMinigames: nextSuspendedMinigames,
+    updatedAt: now,
+    updatedBy,
+  };
+  gOpsCache.__aialMachineOpsCache = { value: ops, fetchedAt: now };
+  return ops;
 }
 
 /**
@@ -226,12 +291,15 @@ export async function setGachaMachineOps(
   const prev = await getGachaMachineOps(db);
   // 전 기기 운영 재개 시 개별 중단 목록도 함께 해제
   const nextSuspendedMachines = suspended ? prev.suspendedMachines : [];
+  // 전 기기 운영 재개 시 개별 미니게임 중단도 기기와 동일하게 함께 해제
+  const nextSuspendedMinigames = suspended ? prev.suspendedMinigames : [];
   await db.collection('gacha_settings').updateOne(
     { _id: 'machine_ops' as any },
     {
       $set: {
         suspended,
         suspendedMachines: nextSuspendedMachines,
+        suspendedMinigames: nextSuspendedMinigames,
         updatedAt: now,
         updatedBy,
       },
@@ -241,6 +309,7 @@ export async function setGachaMachineOps(
   const ops: GachaMachineOps = {
     suspended,
     suspendedMachines: nextSuspendedMachines,
+    suspendedMinigames: nextSuspendedMinigames,
     updatedAt: now,
     updatedBy,
   };
@@ -316,6 +385,7 @@ export async function setMachinesSuspendedBatch(
   const ops: GachaMachineOps = {
     suspended: prev.suspended,
     suspendedMachines: nextSuspendedMachines,
+    suspendedMinigames: prev.suspendedMinigames,
     updatedAt: now,
     updatedBy,
   };

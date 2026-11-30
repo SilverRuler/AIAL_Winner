@@ -40,7 +40,8 @@ export type GachaLogType =
   | 'attendance'
   | 'capsule'
   | 'slot'
-  | 'janken';
+  | 'janken'
+  | 'pachinko';
 
 export interface GachaLogInput {
   type: GachaLogType;

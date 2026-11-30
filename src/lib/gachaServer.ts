@@ -39,7 +39,8 @@ export type GachaLogType =
   | 'exchange_sol'
   | 'attendance'
   | 'capsule'
-  | 'slot';
+  | 'slot'
+  | 'janken';
 
 export interface GachaLogInput {
   type: GachaLogType;

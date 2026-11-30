@@ -78,6 +78,12 @@ export async function POST(request: NextRequest) {
           { status: 503 }
         );
       }
+      if ((machineOps.suspendedMinigames || []).includes('pachinko')) {
+        return NextResponse.json(
+          { success: false, suspended: true, message: '파친코는 현재 운영 중단(점검중) 상태입니다.' },
+          { status: 503 }
+        );
+      }
 
       const ticketRes = await db.collection('gacha_tickets').findOneAndUpdate(
         { _id: member as any, tickets: { $gte: 1 } },

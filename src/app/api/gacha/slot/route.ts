@@ -47,6 +47,12 @@ export async function POST(request: NextRequest) {
         { status: 503 }
       );
     }
+    if ((machineOps.suspendedMinigames || []).includes('slot')) {
+      return NextResponse.json(
+        { success: false, suspended: true, message: '777 슬롯머신은 현재 운영 중단(점검중) 상태입니다.' },
+        { status: 503 }
+      );
+    }
 
     // 뽑기권 원자적 차감 (레버 1회당 1장, 보유 수량 초과 요청 원천 차단)
     const ticketRes = await db.collection('gacha_tickets').findOneAndUpdate(

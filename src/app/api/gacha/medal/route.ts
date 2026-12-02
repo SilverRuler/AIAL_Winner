@@ -20,10 +20,10 @@ import type { GachaRarity, GachaWinRecord } from '@/types/gacha';
 const MACHINE_ID = 'medal_pusher';
 const COLL = 'gacha_medal_machine';
 export const MEDALS_PER_TICKET = 30;
-const MEDAL_DAILY_TICKET_LIMIT = 5; // 하루 메달 구매: 가챠권 5장(150개)까지
+const MEDAL_DAILY_TICKET_LIMIT = 3; // 하루 메달 구매: 가챠권 3장(90개)까지
 const MEDAL_DAILY_PRIZE_LIMIT = 8; // 하루 상품 당첨 최대 8회
 const MEDAL_MIN_INSERT_PER_PRIZE = 8; // 상품 1개 당첨마다 최소 8개는 투입해야 인정
-const MEDAL_PRIZE_REWARD = 0.003; // SOL (레어 배수 별도)
+const MEDAL_PRIZE_REWARD = 0.001; // SOL (레어 배수 별도)
 const PRIZE_COUNT = 3;
 const LOCK_TTL_MS = 40 * 1000;
 const MAX_FIELD_MEDALS = 360;

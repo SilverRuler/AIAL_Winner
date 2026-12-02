@@ -34,6 +34,9 @@ interface TreasuryData {
   address: string;
   balanceSol: number | null;
   balanceKrw: number | null;
+  balanceAdjustmentSol?: number | null;
+  balanceAdjustmentKrw?: number | null;
+  balanceAdjustmentLabel?: string | null;
   balanceUpdatedAt: number;
   nextBalanceUpdateAt: number | null;
   solPriceKrw: number | null;
@@ -180,6 +183,14 @@ export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOp
                         : '-'}
                     </span>
                     <span className="text-sm font-black text-emerald-400">SOL</span>
+                    {typeof data?.balanceAdjustmentSol === 'number' && data.balanceAdjustmentSol > 0 && (
+                      <span
+                        className="text-[11px] font-bold text-amber-300 font-mono"
+                        title={data.balanceAdjustmentLabel || '회수(입금) 예정 보정값'}
+                      >
+                        +{data.balanceAdjustmentSol.toFixed(6)} SOL 입금 예정
+                      </span>
+                    )}
                   </div>
                   {typeof data?.balanceKrw === 'number' && (
                     <p className="text-xs text-slate-300 font-semibold mt-1">
@@ -187,6 +198,15 @@ export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOp
                       <strong className="text-emerald-300 font-mono">
                         {data.balanceKrw.toLocaleString()}원
                       </strong>
+                    </p>
+                  )}
+                  {typeof data?.balanceAdjustmentKrw === 'number' && data.balanceAdjustmentKrw > 0 && (
+                    <p className="text-[11px] text-amber-300/90 font-semibold mt-0.5">
+                      입금 예정분 원화 환산 약{' '}
+                      <strong className="font-mono">{data.balanceAdjustmentKrw.toLocaleString()}원</strong>
+                      {data.balanceAdjustmentLabel && (
+                        <span className="text-slate-500"> ({data.balanceAdjustmentLabel})</span>
+                      )}
                     </p>
                   )}
                 </div>

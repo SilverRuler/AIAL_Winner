@@ -6,12 +6,16 @@ import {
   getTelegramConfig,
   grantGachaTickets,
   recordGachaLog,
+  releaseDailyQuota,
+  tryConsumeDailyQuota,
 } from '@/lib/gachaServer';
 
 // 짱켄맨 — 화면에 빠르게 번갈아 나오는 가위/바위/보 중 플레이어가 버튼을 누른 "그 순간" 표시된
 // 손모양과 대결하는 원작 아케이드 메달게임 룰. 타이밍(반응속도)이 핵심이라 서버가 사이클
 // 시작 시각(startedAt)·간격(intervalMs)·위상(phaseOffsetMs)을 발급하고, 판정 시점의 실제
 // 경과시간(서버 기준)으로 "그 순간의 손모양"을 재계산해 클라이언트가 임의로 결과를 조작할 수 없게 한다.
+// 2026-12-01: 멤버당 하루(KST) 5회로 참여 횟수를 제한한다.
+const JANKEN_DAILY_LIMIT = 5;
 const HANDS = ['rock', 'scissors', 'paper'] as const;
 type Hand = (typeof HANDS)[number];
 
@@ -58,14 +62,37 @@ function cleanupExpired() {
   }
 }
 
-// 승리 시 랜덤 가챠권 보상 (원작의 "메달 N개" 보상을 이 앱의 가챠권으로 매핑)
-function randomTicketReward(): number {
-  const roll = Math.random() * 100;
-  if (roll < 50) return 1;
-  if (roll < 80) return 2;
-  if (roll < 95) return 3;
-  if (roll < 99) return 4;
-  return 5;
+// 승리 시 "피버 휠" — 12시 방향부터 시계방향 12칸에 적힌 숫자 중 하나에 멈춰서 그만큼 가챠권 지급
+// (클라이언트의 원판 애니메이션이 정확히 이 인덱스에 멈추도록 wheelIndex를 함께 내려준다)
+export const FEVER_WHEEL = [4, 1, 2, 7, 4, 2, 20, 1, 2, 4, 7, 2] as const;
+
+// 2026-12-01(2차): 원판 숫자 배치(시각)는 그대로 두고, 칸별 당첨 가중치만 재조정.
+// 값별 목표 비율: 20=1%(칸 6) · 7=4%(칸 3,10 균등분배) · 4=14%(칸 0,4,9 균등분배) ·
+// 2=25%(칸 2,5,8,11 균등분배) · 1=나머지 56%(칸 1,7 균등분배)
+const FEVER_WHEEL_WEIGHTS = [
+  14 / 3, // idx0 = 4
+  56 / 2, // idx1 = 1
+  25 / 4, // idx2 = 2
+  4 / 2, // idx3 = 7
+  14 / 3, // idx4 = 4
+  25 / 4, // idx5 = 2
+  1, // idx6 = 20
+  56 / 2, // idx7 = 1
+  25 / 4, // idx8 = 2
+  14 / 3, // idx9 = 4
+  4 / 2, // idx10 = 7
+  25 / 4, // idx11 = 2
+];
+
+function rollFeverWheel(): { wheelIndex: number; ticketsAwarded: number } {
+  const total = FEVER_WHEEL_WEIGHTS.reduce((a, b) => a + b, 0);
+  let roll = Math.random() * total;
+  for (let i = 0; i < FEVER_WHEEL_WEIGHTS.length; i++) {
+    roll -= FEVER_WHEEL_WEIGHTS[i];
+    if (roll <= 0) return { wheelIndex: i, ticketsAwarded: FEVER_WHEEL[i] };
+  }
+  const lastIndex = FEVER_WHEEL.length - 1;
+  return { wheelIndex: lastIndex, ticketsAwarded: FEVER_WHEEL[lastIndex] };
 }
 
 export async function POST(request: NextRequest) {
@@ -101,12 +128,26 @@ export async function POST(request: NextRequest) {
       }
 
       const now = Date.now();
+
+      const quota = await tryConsumeDailyQuota(db, member, 'janken_plays', 1, JANKEN_DAILY_LIMIT, now);
+      if (!quota.allowed) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `오늘 짱켄맨 참여 횟수(하루 ${JANKEN_DAILY_LIMIT}회)를 모두 사용했습니다. 내일 다시 도전해주세요!`,
+          },
+          { status: 429 }
+        );
+      }
+
       const ticketRes = await db.collection('gacha_tickets').findOneAndUpdate(
         { _id: member as any, tickets: { $gte: 1 } },
         { $inc: { tickets: -1, totalPlayed: 1 }, $set: { updatedAt: now } },
         { returnDocument: 'after' }
       );
       if (!ticketRes) {
+        // 가챠권 부족으로 실제 플레이가 성립하지 않았으므로, 방금 소모한 하루 쿼터를 되돌린다
+        await releaseDailyQuota(db, member, 'janken_plays', 1, now);
         const currentDoc = (await db.collection('gacha_tickets').findOne({ _id: member as any })) as any;
         const curTickets = Math.max(0, Number(currentDoc?.tickets) || 0);
         return NextResponse.json(
@@ -137,6 +178,7 @@ export async function POST(request: NextRequest) {
         seed,
         hands: HANDS,
         ticketsByMember,
+        dailyQuota: { used: quota.usedAfter, limit: JANKEN_DAILY_LIMIT },
       });
     }
 
@@ -159,48 +201,22 @@ export async function POST(request: NextRequest) {
       const slot = Math.floor((elapsed + round.phaseOffsetMs) / round.intervalMs);
       const serverHand = handAtSlot(round.seed, slot);
 
-      if (clickedHand === serverHand) {
-        // 비김 — 같은 라운드로 즉시 재대결 (새 타이밍·새 seed로 리셋, 가챠권 재소모 없음)
-        round.startedAt = now;
-        round.intervalMs = randomIntervalMs();
-        round.phaseOffsetMs = Math.floor(Math.random() * round.intervalMs);
-        round.seed = randomSeed();
-        round.expiresAt = now + 10000;
-        pendingRounds.set(roundId, round);
-
-        await recordGachaLog(db, {
-          type: 'janken',
-          member,
-          message: `[짱켄맨] ${member}님 비김 (${serverHand}) - 재대결`,
-          meta: { roundId, serverHand, outcome: 'tie' },
-          createdAt: now,
-        });
-
-        return NextResponse.json({
-          success: true,
-          outcome: 'tie',
-          serverHand,
-          roundId,
-          intervalMs: round.intervalMs,
-          phaseOffsetMs: round.phaseOffsetMs,
-          seed: round.seed,
-          message: '비겼습니다! 다시 가위바위보!',
-        });
-      }
+      const isTie = clickedHand === serverHand;
 
       pendingRounds.delete(roundId);
-      const won = beats(clickedHand, serverHand);
+      // 2026-12-01: 비김은 더 이상 재대결이 아니라 패배로 처리한다.
+      const won = !isTie && beats(clickedHand, serverHand);
 
       if (won) {
-        const ticketsAwarded = randomTicketReward();
+        const { wheelIndex, ticketsAwarded } = rollFeverWheel();
         await grantGachaTickets(db, member, ticketsAwarded);
         const ticketsByMember = await getAllMemberTicketBalances(db);
 
         await recordGachaLog(db, {
           type: 'janken',
           member,
-          message: `🎮 [짱켄맨] ${member}님 승리! (${clickedHand} vs ${serverHand}) 가챠권 +${ticketsAwarded}장`,
-          meta: { roundId, clickedHand, serverHand, outcome: 'win', ticketsAwarded },
+          message: `🎮 [짱켄맨] ${member}님 승리! (${clickedHand} vs ${serverHand}) 피버 휠 ${ticketsAwarded} → 가챠권 +${ticketsAwarded}장`,
+          meta: { roundId, clickedHand, serverHand, outcome: 'win', wheelIndex, ticketsAwarded },
           createdAt: now,
         });
 
@@ -234,6 +250,7 @@ export async function POST(request: NextRequest) {
           success: true,
           outcome: 'win',
           serverHand,
+          wheelIndex,
           ticketsAwarded,
           ticketsByMember,
           message: `🎉 승리! 가챠권 +${ticketsAwarded}장 획득!`,
@@ -243,8 +260,10 @@ export async function POST(request: NextRequest) {
       await recordGachaLog(db, {
         type: 'janken',
         member,
-        message: `[짱켄맨] ${member}님 패배 (${clickedHand} vs ${serverHand})`,
-        meta: { roundId, clickedHand, serverHand, outcome: 'lose' },
+        message: isTie
+          ? `[짱켄맨] ${member}님 비김 (${serverHand}) - 패배 처리`
+          : `[짱켄맨] ${member}님 패배 (${clickedHand} vs ${serverHand})`,
+        meta: { roundId, clickedHand, serverHand, outcome: 'lose', wasTie: isTie },
         createdAt: now,
       });
 
@@ -252,7 +271,7 @@ export async function POST(request: NextRequest) {
         success: true,
         outcome: 'lose',
         serverHand,
-        message: '😢 패배... 다음 기회에!',
+        message: isTie ? '😢 비겼습니다! 비김은 패배로 처리됩니다... 다음 기회에!' : '😢 패배... 다음 기회에!',
       });
     }
 

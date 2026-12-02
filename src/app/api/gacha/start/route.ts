@@ -11,6 +11,7 @@ import {
   sanitizeMachineForClient,
 } from '@/lib/gachaServer';
 import { getClientIp, normalizeIp } from '@/lib/ip';
+import { consumeReservation, resolveReservationFor } from '@/lib/gachaReservation';
 
 export async function POST(request: NextRequest) {
   try {
@@ -115,6 +116,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 1-1. 다음 순번 예약자 우선: 앞 사람이 끝난 뒤 예약자에게 주어진 시작권(hold) 시간 동안은 예약자만 시작 가능
+    const reservation = await resolveReservationFor(db, machine, { now, touchMember: member });
+    if (reservation.hold && reservation.hold.member !== member && reservation.hold.until > now) {
+      const remainSec = Math.max(1, Math.ceil((reservation.hold.until - now) / 1000));
+      return NextResponse.json(
+        {
+          success: false,
+          reservedFor: reservation.hold.member,
+          reservation,
+          serverNow: now,
+          message: `[${machineIndex + 1}번 가챠판] 예약자 ${reservation.hold.member}님의 차례입니다. (${remainSec}초 안에 시작하지 않으면 다음 순번으로 넘어갑니다)`,
+        },
+        { status: 409 }
+      );
+    }
+
     // 2. 가챠권 playCount장 원자적 차감 (보유 수량 초과 요청 원천 차단)
     const ticketRes = await db.collection('gacha_tickets').findOneAndUpdate(
       { _id: member as any, tickets: { $gte: playCount } },
@@ -195,6 +212,8 @@ export async function POST(request: NextRequest) {
         { status: 409 }
       );
     }
+
+    await consumeReservation(db, machineIndex, member).catch(() => {});
 
     const ticketsByMember = await getAllMemberTicketBalances(db);
 

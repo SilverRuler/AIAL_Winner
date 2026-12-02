@@ -8,6 +8,7 @@ import {
   getMachineDocId,
   getMachineLabel,
   getRestingBoxPosition,
+  isCapsuleSlot,
   isFigureSlot,
   isPlushSlot,
   isPusherSlot,
@@ -146,18 +147,20 @@ export async function POST(request: NextRequest) {
 
     // 1-3) 그룹별(3D 기기 / 일반 기기) 운영 중단/재개 명령
     const upperNorm = normalized.toUpperCase();
-    const groupOpsMatch = upperNorm.match(/^(피규어|인형|밀판)(?:기기)?(?:운영)?(중단|재개)$/);
-    const groupOpsTarget = groupOpsMatch ? (groupOpsMatch[1] as '피규어' | '인형' | '밀판') : null;
+    const groupOpsMatch = upperNorm.match(/^(피규어|인형|밀판|캡슐)(?:기기)?(?:운영)?(중단|재개)$/);
+    const groupOpsTarget = groupOpsMatch ? (groupOpsMatch[1] as '피규어' | '인형' | '밀판' | '캡슐') : null;
     const groupOpsAction = groupOpsMatch ? (groupOpsMatch[2] as '중단' | '재개') : null;
 
-    // 1-4) 미니게임(777/짱켄맨/파친코) 개별 운영 중단/재개 명령: "777 중단", "짱켄맨 재개" 등
-    const minigameOpsMatch = normalized.match(/^(777|짱켄맨|파친코)(?:운영)?(중단|재개)$/);
+    // 1-4) 미니게임(777/짱켄맨/파친코/룰렛) 개별 운영 중단/재개 명령: "777 중단", "짱켄맨 재개" 등
+    const minigameOpsMatch = normalized.match(/^(777|짱켄맨|파친코|룰렛)(?:운영)?(중단|재개)$/);
     const minigameOpsKey: GachaMinigameKey | null = minigameOpsMatch
       ? minigameOpsMatch[1] === '777'
         ? 'slot'
         : minigameOpsMatch[1] === '짱켄맨'
         ? 'janken'
-        : 'pachinko'
+        : minigameOpsMatch[1] === '파친코'
+        ? 'pachinko'
+        : 'roulette'
       : null;
     const minigameOpsAction = minigameOpsMatch ? (minigameOpsMatch[2] as '중단' | '재개') : null;
 
@@ -183,6 +186,8 @@ export async function POST(request: NextRequest) {
     const isSuspendAllCmd = normalized === '전기기운영중단';
     const isResumeAllCmd = normalized === '전기기운영재개';
     const isClearAllItemsCmd = normalized === '전기기상품제거';
+    // 전 기기 상품 초기화: 1~N번 모든 기기를 "새 상품 + 최초 정위치 + 만석"으로 일괄 리셋 (조작 락도 해제)
+    const isResetAllItemsCmd = normalized === '전기기상품초기화' || normalized === '전기기상품리셋';
     const isDevModeCmd = normalized === '개발모드';
     const isNormalModeCmd = normalized === '일반모드';
 
@@ -206,16 +211,19 @@ export async function POST(request: NextRequest) {
           `• <code>피규어 기기 운영 중단</code> / <code>재개</code> — 피규어 기기 8종 일괄 중단/재개\n` +
           `• <code>인형 기기 운영 중단</code> / <code>재개</code> — 인형 기기 5종 일괄 중단/재개\n` +
           `• <code>밀판 기기 운영 중단</code> / <code>재개</code> — 밀판 기기 1종 일괄 중단/재개\n` +
+          `• <code>캡슐 기기 운영 중단</code> / <code>재개</code> — 캡슐 기기 1종 일괄 중단/재개\n` +
           `• <code>777 운영 중단</code> / <code>재개</code> — 777 슬롯머신 개별 중단/재개\n` +
           `• <code>짱켄맨 운영 중단</code> / <code>재개</code> — 짱켄맨 개별 중단/재개\n` +
-          `• <code>파친코 운영 중단</code> / <code>재개</code> — 파친코 개별 중단/재개\n\n` +
+          `• <code>파친코 운영 중단</code> / <code>재개</code> — 파친코 개별 중단/재개\n` +
+          `• <code>룰렛 운영 중단</code> / <code>재개</code> — 룰렛 개별 중단/재개\n\n` +
           `<b>[3] 티켓 지급 / 차감</b>\n` +
           `• <code>전체 유저 1티켓 지급</code> — 12명 전원에게 가챠권 +N장 일괄 지급\n` +
           `• <code>재쫄 유저 10티켓 지급</code> — 특정 멤버에게 가챠권 +N장 지급 (<code>차감</code>도 지원)\n\n` +
           `<b>[4] 전 기기 일괄 제어</b>\n` +
           `• <code>전 기기 운영 중단</code> — 전체 가챠판 점검중 전환 및 플레이 차단\n` +
           `• <code>전 기기 운영 재개</code> — 전 기기 점검중 해제 및 정상 운영 복귀\n` +
-          `• <code>전 기기 상품 제거</code> — 1~${GACHA_TOTAL_SLOTS}번 모든 기기의 상품 일괄 제거\n\n` +
+          `• <code>전 기기 상품 제거</code> — 1~${GACHA_TOTAL_SLOTS}번 모든 기기의 상품 일괄 제거\n` +
+          `• <code>전 기기 상품 초기화</code> — 1~${GACHA_TOTAL_SLOTS}번 모든 기기를 새 상품·최초 정위치로 일괄 리셋 (재정렬+리필)\n\n` +
           `<i>※ 자동 알림(식사 등록·댓글·리워드 신청)은 백그라운드 봇이 상시 발송합니다.</i>`,
         replyToId
       );
@@ -258,9 +266,11 @@ export async function POST(request: NextRequest) {
       grantUserMatch === null &&
       singleOpsSlotNum === null &&
       groupOpsTarget === null &&
+      minigameOpsKey === null &&
       !isSuspendAllCmd &&
       !isResumeAllCmd &&
       !isClearAllItemsCmd &&
+      !isResetAllItemsCmd &&
       !isDevModeCmd &&
       !isNormalModeCmd
     ) {
@@ -466,7 +476,13 @@ export async function POST(request: NextRequest) {
     if (groupOpsTarget && groupOpsAction) {
       const isSuspending = groupOpsAction === '중단';
       const categoryCheck =
-        groupOpsTarget === '인형' ? isPlushSlot : groupOpsTarget === '밀판' ? isPusherSlot : isFigureSlot;
+        groupOpsTarget === '인형'
+          ? isPlushSlot
+          : groupOpsTarget === '밀판'
+          ? isPusherSlot
+          : groupOpsTarget === '캡슐'
+          ? isCapsuleSlot
+          : isFigureSlot;
       const targetIndices = Array.from({ length: GACHA_TOTAL_SLOTS }, (_, idx) => idx).filter((idx) =>
         categoryCheck(idx)
       );
@@ -474,7 +490,13 @@ export async function POST(request: NextRequest) {
       const targetNums = targetIndices.map((i) => `${i + 1}번`).join(', ');
       const suspNums = updatedOps.suspendedMachines.map((i) => `${i + 1}번`).join(', ') || '없음';
       const groupTitle =
-        groupOpsTarget === '인형' ? '인형 기기(5종)' : groupOpsTarget === '밀판' ? '밀판 기기(1종)' : '피규어 기기(8종)';
+        groupOpsTarget === '인형'
+          ? '인형 기기(5종)'
+          : groupOpsTarget === '밀판'
+          ? '밀판 기기(1종)'
+          : groupOpsTarget === '캡슐'
+          ? '캡슐 기기(1종)'
+          : '피규어 기기(8종)';
       await recordGachaLog(db, {
         type: 'admin_ops',
         member: '관리자(텔레그램)',
@@ -607,6 +629,64 @@ export async function POST(request: NextRequest) {
         replyToId
       );
       return NextResponse.json({ ok: true });
+    }
+
+    // [전 기기 상품 초기화] — 모든 기기 상품을 새로 생성해 최초 배치(정렬)·만석으로 리셋
+    if (isResetAllItemsCmd) {
+      const latestCp = getLatestScheduledCheckpoint(now);
+      const clearedLock = {
+        active: false,
+        member: null,
+        turnId: null,
+        startedAt: null,
+        expiresAt: null,
+      };
+      const interrupted: string[] = [];
+      for (let idx = 0; idx < GACHA_TOTAL_SLOTS; idx++) {
+        const prev = machines[idx];
+        if (prev?.lock?.active && prev.lock.expiresAt && prev.lock.expiresAt > now) {
+          interrupted.push(`${idx + 1}번(${prev.lock.member}님)`);
+        }
+        const docId = getMachineDocId(idx);
+        const machineLabel = getMachineLabel(idx);
+        await col.updateOne(
+          { _id: docId as any },
+          {
+            $set: {
+              id: docId,
+              machineIndex: idx,
+              slotIndex: idx,
+              machineLabel,
+              items: createSingleMachineItems(idx, now + idx * 10),
+              lock: clearedLock,
+              lastAutoResetSlot: latestCp.key,
+              lastAutoResetAt: now,
+              lastActionSummary: `♻️ 운영자(텔레그램)가 전 기기의 상품을 새로 초기화(재정렬·리필)했습니다.`,
+              updatedAt: now,
+            },
+            $inc: { resetCount: 1 },
+          },
+          { upsert: true }
+        );
+      }
+      const updatedMachines = await getAllMachineStates(db);
+      const totalStock = updatedMachines.reduce((sum, m) => sum + m.items.length, 0);
+      await recordGachaLog(db, {
+        type: 'admin_reset',
+        member: '관리자(텔레그램)',
+        message: `♻️ 운영자(텔레그램)가 전 기기(1~${GACHA_TOTAL_SLOTS}번)의 상품을 새로 초기화했습니다. (재고 ${totalStock}개)`,
+        meta: { resetMachines: GACHA_TOTAL_SLOTS, totalStock, interrupted, source: 'telegram' },
+        createdAt: now,
+      });
+      const interruptNote = interrupted.length > 0 ? `\n⚠️ 진행 중이던 판 강제 종료: ${interrupted.join(', ')}` : '';
+      // 응답 본문으로 바로 답장 (webhook reply) — 별도 API 호출 실패와 무관하게 확실히 전달
+      return buildWebhookReply(
+        senderChatId,
+        `♻️ <b>전 기기 상품 초기화 완료!</b>\n` +
+          `• 1~${GACHA_TOTAL_SLOTS}번 모든 기기: 새 상품 · 최초 정위치 · 만석 (재고 <b>${totalStock}개</b>)${interruptNote}\n\n` +
+          `${formatMachineStatusList(updatedMachines)}`,
+        replyToId
+      );
     }
 
     // [전 기기 상품 제거]

@@ -288,14 +288,16 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="hidden sm:inline">잔고</span>
             </button>
 
-            {/* 5) 실시간 눈치 미니게임 (4500 포트 · 가챠게임 바로 왼쪽) */}
+            {/* 5) 실시간 눈치 미니게임 (mini.silverruler.xyz · 가챠게임 바로 왼쪽)
+                2026-12-01: 4500 비표준 포트+평문 HTTP는 일부 회사망 방화벽이 막아, gacha.silverruler.xyz와
+                동일하게 전용 서브도메인을 붙여 표준 443 포트(HTTPS)로 서빙하도록 전환 */}
             <button
               type="button"
               onClick={() => {
                 if (typeof window === 'undefined') return;
                 const savedMem = localStorage.getItem('aial_gacha_member') || '';
                 const qs = savedMem ? `?member=${encodeURIComponent(savedMem)}` : '';
-                window.location.href = `http://oci2.silverruler.xyz:4500${qs}`;
+                window.location.href = `https://mini.silverruler.xyz${qs}`;
               }}
               className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-fuchsia-500/20 to-pink-600/25 border border-fuchsia-400/60 text-fuchsia-200 hover:text-white hover:from-fuchsia-500/35 hover:to-pink-600/40 transition-all text-[11px] sm:text-sm font-black shrink-0 shadow-sm shadow-fuchsia-900/40 cursor-pointer"
               title="실시간 눈치 미니게임 (매일 14:00~14:03 · 단독 우승 시 가챠권 +5장)"

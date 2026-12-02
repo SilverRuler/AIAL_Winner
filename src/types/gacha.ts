@@ -49,6 +49,8 @@ export interface GachaTicketBalance {
   totalEarned: number;
   totalPlayed: number;
   totalWins: number;
+  /** 파친코 보유 쇠구슬 — MongoDB(gacha_tickets.pachinkoBalls)에 영구 저장되는 값 */
+  pachinkoBalls: number;
   updatedAt: number;
 }
 

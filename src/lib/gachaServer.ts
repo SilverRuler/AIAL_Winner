@@ -41,7 +41,8 @@ export type GachaLogType =
   | 'capsule'
   | 'slot'
   | 'janken'
-  | 'pachinko';
+  | 'pachinko'
+  | 'roulette';
 
 export interface GachaLogInput {
   type: GachaLogType;
@@ -121,6 +122,58 @@ export async function grantGachaTickets(db: Db, member: string, amount = 1): Pro
   return typeof res?.tickets === 'number' ? res.tickets : amount;
 }
 
+export function kstDateString(nowMs: number): string {
+  const d = new Date(nowMs + 9 * 3600 * 1000);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * 멤버별·종류별 하루(KST 기준) 한도를 원자적으로 체크+소모한다.
+ * (문서 id에 날짜가 들어가므로 별도 리셋 로직 없이 자정이 지나면 자동으로 새 문서로 갱신됨)
+ * 한도를 넘기면 방금 더한 amount를 롤백하고 allowed:false를 반환 — 호출 측은 이 경우
+ * 실제 플레이(가챠권 차감 등)를 진행하면 안 된다.
+ */
+export async function tryConsumeDailyQuota(
+  db: Db,
+  member: string,
+  type: string,
+  amount: number,
+  limit: number,
+  now: number
+): Promise<{ allowed: boolean; usedBefore: number; usedAfter: number; limit: number }> {
+  const dateStr = kstDateString(now);
+  const docId = `${member}__${type}__${dateStr}`;
+  const res = (await db.collection('gacha_daily_limits').findOneAndUpdate(
+    { _id: docId as any },
+    {
+      $inc: { count: amount },
+      $setOnInsert: { member, type, date: dateStr, createdAt: now },
+      $set: { updatedAt: now },
+    },
+    { upsert: true, returnDocument: 'after' }
+  )) as any;
+  const usedAfter = Number(res?.count) || amount;
+  if (usedAfter > limit) {
+    await db.collection('gacha_daily_limits').updateOne({ _id: docId as any }, { $inc: { count: -amount } });
+    const reverted = usedAfter - amount;
+    return { allowed: false, usedBefore: reverted, usedAfter: reverted, limit };
+  }
+  return { allowed: true, usedBefore: usedAfter - amount, usedAfter, limit };
+}
+
+/**
+ * tryConsumeDailyQuota로 소모한 양을 되돌린다 — 쿼터는 통과했지만 그 뒤 단계(가챠권 부족 등)에서
+ * 실제 플레이가 성립하지 않았을 때, "시도"가 하루 한도를 갉아먹지 않도록 되돌리는 용도.
+ */
+export async function releaseDailyQuota(db: Db, member: string, type: string, amount: number, now: number): Promise<void> {
+  const dateStr = kstDateString(now);
+  const docId = `${member}__${type}__${dateStr}`;
+  await db.collection('gacha_daily_limits').updateOne({ _id: docId as any }, { $inc: { count: -amount }, $set: { updatedAt: now } });
+}
+
 /**
  * 전체 12인 멤버의 가챠권 보유 현황 조회
  */
@@ -135,6 +188,7 @@ export async function getAllMemberTicketBalances(db: Db): Promise<Record<string,
       totalEarned: 0,
       totalPlayed: 0,
       totalWins: 0,
+      pachinkoBalls: 0,
       updatedAt: 0,
     };
   }
@@ -147,6 +201,7 @@ export async function getAllMemberTicketBalances(db: Db): Promise<Record<string,
       totalEarned: Math.max(0, Number(doc.totalEarned) || 0),
       totalPlayed: Math.max(0, Number(doc.totalPlayed) || 0),
       totalWins: Math.max(0, Number(doc.totalWins) || 0),
+      pachinkoBalls: Math.max(0, Number(doc.pachinkoBalls) || 0),
       updatedAt: Number(doc.updatedAt) || 0,
     };
   }
@@ -169,12 +224,13 @@ export interface GachaMachineOps {
   updatedBy?: string;
 }
 
-export type GachaMinigameKey = 'slot' | 'janken' | 'pachinko';
-export const GACHA_MINIGAME_KEYS: GachaMinigameKey[] = ['slot', 'janken', 'pachinko'];
+export type GachaMinigameKey = 'slot' | 'janken' | 'pachinko' | 'roulette';
+export const GACHA_MINIGAME_KEYS: GachaMinigameKey[] = ['slot', 'janken', 'pachinko', 'roulette'];
 export const GACHA_MINIGAME_LABELS: Record<GachaMinigameKey, string> = {
   slot: '777 슬롯머신',
   janken: '짱켄맨',
   pachinko: '파친코',
+  roulette: '룰렛',
 };
 
 const gOpsCache = globalThis as unknown as {
@@ -258,7 +314,100 @@ export async function setMinigameSuspended(
     updatedBy,
   };
   gOpsCache.__aialMachineOpsCache = { value: ops, fetchedAt: now };
+
+  // 파친코 운영 중단 전환 시 진행 중이던 공유 턴 락도 즉시 강제 해제
+  if (suspended && key === 'pachinko') {
+    await releasePachinkoLock(db);
+  }
   return ops;
+}
+
+/**
+ * 파친코 기기 전체 공유 턴 락 (피규어/인형 크레인과 동일하게 "성공할 때까지 1인 독점, 성공 시 초기화")
+ * gacha_settings._id = 'pachinko_lock' 단일 문서로 관리 (가챠판별 아님 — 파친코는 기기가 1개뿐)
+ */
+export interface PachinkoLock {
+  active: boolean;
+  member: string | null;
+  turnId: string | null;
+  startedAt: number | null;
+  expiresAt: number | null;
+}
+
+export const PACHINKO_LOCK_TTL_MS = 25 * 1000;
+
+function emptyPachinkoLock(): PachinkoLock {
+  return { active: false, member: null, turnId: null, startedAt: null, expiresAt: null };
+}
+
+export async function getPachinkoLock(db: Db): Promise<PachinkoLock> {
+  let doc = (await db.collection('gacha_settings').findOne({ _id: 'pachinko_lock' as any })) as any;
+  if (!doc) {
+    await db.collection('gacha_settings').updateOne(
+      { _id: 'pachinko_lock' as any },
+      { $setOnInsert: { lock: emptyPachinkoLock(), updatedAt: Date.now() } },
+      { upsert: true }
+    );
+    doc = (await db.collection('gacha_settings').findOne({ _id: 'pachinko_lock' as any })) as any;
+  }
+
+  const lock: PachinkoLock = doc?.lock
+    ? {
+        active: Boolean(doc.lock.active),
+        member: doc.lock.member ?? null,
+        turnId: doc.lock.turnId ?? null,
+        startedAt: doc.lock.startedAt ?? null,
+        expiresAt: doc.lock.expiresAt ?? null,
+      }
+    : emptyPachinkoLock();
+
+  // 만료된 락(비정상 종료/탭 종료 등으로 하트비트가 끊긴 경우) 자동 해제
+  if (lock.active && lock.expiresAt && lock.expiresAt < Date.now()) {
+    await releasePachinkoLock(db);
+    return emptyPachinkoLock();
+  }
+  return lock;
+}
+
+export async function releasePachinkoLock(db: Db): Promise<void> {
+  await db.collection('gacha_settings').updateOne(
+    { _id: 'pachinko_lock' as any },
+    { $set: { lock: emptyPachinkoLock(), updatedAt: Date.now() } },
+    { upsert: true }
+  );
+}
+
+/**
+ * 파친코 턴 점유를 시도(최초 구입)하거나, 이미 보유 중인 멤버의 TTL을 연장(재구입/하트비트)한다.
+ * 다른 멤버가 보유 중이면 null 반환 — 호출측에서 409로 응답해야 함.
+ */
+export async function claimOrRefreshPachinkoLock(
+  db: Db,
+  member: string,
+  turnId: string
+): Promise<PachinkoLock | null> {
+  await getPachinkoLock(db); // 문서 존재 보장 + 만료 락 자동 해제
+  const now = Date.now();
+  const expiresAt = now + PACHINKO_LOCK_TTL_MS;
+  const res = await db.collection('gacha_settings').findOneAndUpdate(
+    {
+      _id: 'pachinko_lock' as any,
+      $or: [
+        { 'lock.active': false },
+        { 'lock.expiresAt': { $lt: now } },
+        { 'lock.member': member },
+      ],
+    },
+    {
+      $set: {
+        lock: { active: true, member, turnId, startedAt: now, expiresAt },
+        updatedAt: now,
+      },
+    },
+    { returnDocument: 'after' }
+  );
+  if (!res) return null;
+  return (res as any).lock as PachinkoLock;
 }
 
 /**

@@ -6,9 +6,13 @@ import {
   getAllMemberTicketBalances,
   getGachaMachineOps,
   getNextScheduledResetInfo,
+  getPachinkoLock,
   isAdminAuthorized,
+  kstDateString,
   sanitizeMachineForClient,
 } from '@/lib/gachaServer';
+import { PACHINKO_DAILY_LAUNCH_LIMIT } from '@/app/api/gacha/pachinko/route';
+import { resolveReservations } from '@/lib/gachaReservation';
 import {
   buildGachaPageLabel,
   getActivePresenceCount,
@@ -50,6 +54,7 @@ export async function GET(request: NextRequest) {
       totalLogCount,
       allRecentLogsRaw,
       allTotalLogCount,
+      pachinkoLock,
     ] = await Promise.all([
       getAllMachineStates(db),
       getAllMemberTicketBalances(db),
@@ -117,7 +122,24 @@ export async function GET(request: NextRequest) {
         .limit(10)
         .toArray(),
       db.collection('gacha_logs').countDocuments({}),
+      getPachinkoLock(db),
     ]);
+
+    const now = Date.now();
+    // 파친코 하루 발사(이용) 한도 — 새로고침/다른 게임판 이동 후 재진입 시에도 클라이언트가
+    // "오늘 이미 한도를 다 썼는지"를 즉시 알 수 있어야, 매 재진입마다 1회씩 더 쏘는 것을
+    // 허용해버리는 문제(발사 실패 응답을 받기 전까지는 버튼이 활성 상태로 남아있던 버그)를 막을 수 있다.
+    let pachinkoDailyLaunch: { used: number; limit: number } | null = null;
+    if (qMember) {
+      const docId = `${qMember}__pachinko_launches__${kstDateString(now)}`;
+      const quotaDoc = (await db
+        .collection('gacha_daily_limits')
+        .findOne({ _id: docId as any })) as any;
+      pachinkoDailyLaunch = {
+        used: Math.max(0, Number(quotaDoc?.count) || 0),
+        limit: PACHINKO_DAILY_LAUNCH_LIMIT,
+      };
+    }
 
     const formatWin = (doc: any) => ({
       id: doc.id || doc._id.toString(),
@@ -251,6 +273,17 @@ export async function GET(request: NextRequest) {
       .filter((d: any) => (d.claimStatus || 'unclaimed') === 'unclaimed')
       .map(formatWin);
 
+    // 다음 순번 예약 대기열 진행 (락 해제 시 예약자에게 시작권 부여) + 요청자 접속 흔적 갱신
+    const reservations = await resolveReservations(db, machines as any, {
+      now,
+      touchMember: qMember && MEMBERS.some((m) => m.name === qMember) ? qMember : undefined,
+      suspendedMachines: machineOps.suspendedMachines || [],
+      allSuspended: machineOps.suspended,
+    }).catch((e) => {
+      console.warn('resolveReservations failed:', e);
+      return {} as Record<number, unknown>;
+    });
+
     const isAdminReq = isAdminAuthorized(request);
     const suspendedSet = new Set(machineOps.suspendedMachines || []);
     const sanitizedMachines = machines.map((m) => {
@@ -307,8 +340,11 @@ export async function GET(request: NextRequest) {
         nextResetAt: nextReset.nextResetAt,
         nextResetLabel: nextReset.nextResetLabel,
         machineOps,
+        pachinkoLock,
+        pachinkoDailyLaunch,
         machine: sanitizedMachines[0],
         machines: sanitizedMachines,
+        reservations,
         ticketsByMember,
         unclaimedWins,
         recentWins,

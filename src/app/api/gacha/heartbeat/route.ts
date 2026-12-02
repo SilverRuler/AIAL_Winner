@@ -3,6 +3,7 @@ import { getDatabase } from '@/lib/mongodb';
 import { GACHA_PHYSICS } from '@/constants/gacha';
 import { getGachaMachineOps } from '@/lib/gachaServer';
 import { buildGachaPageLabel, recordPresence } from '@/lib/presence';
+import { touchReservationMember } from '@/lib/gachaReservation';
 
 /**
  * POST /api/gacha/heartbeat
@@ -89,6 +90,9 @@ export async function POST(request: NextRequest) {
         { status: 409 }
       );
     }
+
+    // 다른 가챠판을 플레이하는 동안에도 예약 대기열 자리가 유지되도록 접속 흔적 갱신
+    touchReservationMember(db, String(member)).catch(() => {});
 
     const resolvedIdx = typeof machineIndex === 'number' ? machineIndex : (res as any).machineIndex;
     recordPresence(request, {

@@ -1,54 +1,73 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
-import { GachaWinRecord } from '@/types/gacha';
-import { getAllMemberTicketBalances, getGachaMachineOps, getTelegramConfig, recordGachaLog } from '@/lib/gachaServer';
+import {
+  claimOrRefreshPachinkoLock,
+  getAllMemberTicketBalances,
+  getGachaMachineOps,
+  getPachinkoLock,
+  getTelegramConfig,
+  recordGachaLog,
+  releaseDailyQuota,
+  releasePachinkoLock,
+  tryConsumeDailyQuota,
+} from '@/lib/gachaServer';
 
 // 파친코 — 실제 기종(디지파치) 구조를 따름:
 //  1) 가챠권 1장으로 쇠구슬 N개를 구입(buy)
-//  2) 구슬을 발사해 핀 사이로 떨어뜨리고, 스타트 챠카(중앙 입상구)에 들어가면 디지털 릴이 회전(spin)
-//  3) 릴 3자리가 전부 일치하면 대당첨(확변/페버) → SOL 보상 + 보너스 구슬
-// 구슬 물리 자체는 클라이언트 연출이지만, 가챠권 소모와 당첨 판정은 전부 서버가 권위를 가진다.
-// (세션당 허용 스핀 수를 구입한 구슬 수로 제한해 챠카 진입 위조로 무한 스핀하는 것을 차단)
-const BALLS_PER_TICKET = 10;
-const JACKPOT_RATE = 0.11; // 스타트 챠카 1회당 대당첨 확률
-const FEVER_BONUS_BALLS = 15; // 대당첨 시 지급되는 보너스 구슬
+//  2) 구슬을 발사하면(launch) 발사 즉시 서버에 영구 반영 — 재접속/재배포에도 보유량이 유지됨
+//  3) 구슬이 핀 사이로 떨어지다 스타트 챠카(중앙 입상구)에 들어가면 디지털 릴이 회전(spin)
+//  4) 릴 3자리가 전부 일치하면 대당첨(확변/페버) → 보너스 쇠구슬 지급 (2026-12-01: SOL 보상 완전 폐지)
+// 쇠구슬 보유량(pachinkoBalls)과 가챠권 소모·당첨 판정은 전부 MongoDB(gacha_tickets)에
+// 영구 저장되는 값을 기준으로 서버가 권위를 가진다 (인메모리 세션에 의존하지 않음).
+// launch가 보유량을 pachinkoBalls → pachinkoPendingLaunches로 옮겨두므로,
+// spin은 "실제로 발사된 구슬 수"만큼만 처리할 수 있어 챠카 진입 위조로 무한 스핀하는 것을 차단한다.
+const BALLS_PER_TICKET = 10; // 구입: 가챠권 1장 → 쇠구슬 10개
+const BALLS_PER_TICKET_EXCHANGE = 50; // 역교환: 쇠구슬 50개 → 가챠권 1장 (구입보다 불리한 환율로 왕복 악용 방지)
+// 2026-12-01: 멤버당 하루(KST) 구매 가능한 쇠구슬 수를 30개로 제한한다(대당첨 보너스 구슬은 한도 밖).
+const PACHINKO_DAILY_BALL_LIMIT = 30;
+// 2026-12-01: 구매 한도와는 별개로, 하루에 실제로 "쏠 수 있는" 쇠구슬 횟수 자체도 제한한다
+// (대당첨 보너스로 얻은 구슬이든 구매한 구슬이든 보유 경로와 무관하게 적용). 20회로 축소.
+export const PACHINKO_DAILY_LAUNCH_LIMIT = 20;
 
 const REEL_SYMBOLS = [
-  { key: '7', label: '7', reward: 0.01 },
-  { key: '3', label: '3', reward: 0.007 },
-  { key: '5', label: '5', reward: 0.005 },
-  { key: '1', label: '1', reward: 0.003 },
-  { key: '2', label: '2', reward: 0.003 },
-  { key: '6', label: '6', reward: 0.003 },
+  { key: '7', label: '7' },
+  { key: '3', label: '3' },
+  { key: '5', label: '5' },
+  { key: '1', label: '1' },
+  { key: '2', label: '2' },
+  { key: '6', label: '6' },
 ] as const;
 
-// 당첨 심볼 가중치 — 7이 가장 희귀하고 보상이 큼
-const JACKPOT_WEIGHTS: Record<string, number> = { '7': 4, '3': 10, '5': 16, '1': 23, '2': 23, '6': 24 };
+// 2026-12-01(2차): 심볼별 확률을 재조정. "1"의 비중을 크게 늘리고 나머지는 그대로 작게 유지.
+// "가장 희귀한 심볼부터 순서대로 독립 판정 → 처음 적중한 심볼로 확정"하는 방식 유지
+// (6개 심볼 합이 100%를 넘을 수 있어 단일 가중 추첨 대신 이 방식을 씀).
+// 목표 비율: 777=1.1% · 666=3.3% · 555=5.5% · 333=8.8% · 222=12.2% · 111=나머지(100%에서 위를 뺀 값)
+// 대당첨 시 보너스 쇠구슬은 심볼을 3번 반복한 숫자만큼 지급
+// (예: 777 적중 → 보너스 구슬 777개, 333 적중 → 333개). SOL 보상은 2026-12-01부로 완전히 없앴다.
+const JACKPOT_SYMBOL_RATES: Record<string, number> = {
+  '7': 0.011,
+  '6': 0.033,
+  '5': 0.055,
+  '3': 0.088,
+  '2': 0.122,
+  '1': 0.691,
+};
 
-function pickJackpotSymbol() {
-  const total = Object.values(JACKPOT_WEIGHTS).reduce((a, b) => a + b, 0);
-  let roll = Math.random() * total;
-  for (const sym of REEL_SYMBOLS) {
-    roll -= JACKPOT_WEIGHTS[sym.key] ?? 0;
-    if (roll <= 0) return sym;
+// rollJackpotSymbol은 "가장 희귀한 심볼부터" 순서대로 판정해야 조건부 확률 왜곡이 최소화되므로,
+// REEL_SYMBOLS 선언 순서에 의존하지 않고 매번 확률 오름차순으로 정렬해 판정한다.
+const JACKPOT_CHECK_ORDER = [...REEL_SYMBOLS].sort(
+  (a, b) => (JACKPOT_SYMBOL_RATES[a.key] ?? 0) - (JACKPOT_SYMBOL_RATES[b.key] ?? 0)
+);
+
+function rollJackpotSymbol() {
+  for (const sym of JACKPOT_CHECK_ORDER) {
+    if (Math.random() < (JACKPOT_SYMBOL_RATES[sym.key] ?? 0)) return sym;
   }
-  return REEL_SYMBOLS[REEL_SYMBOLS.length - 1];
+  return null;
 }
 
-interface PachinkoSession {
-  member: string;
-  spinsRemaining: number;
-  expiresAt: number;
-}
-
-// 단일 pm2 fork 프로세스 메모리에만 유지되는 단기 세션(재배포 시 초기화되어도 무방)
-const sessions = new Map<string, PachinkoSession>();
-
-function cleanupExpired() {
-  const now = Date.now();
-  for (const [id, s] of sessions) {
-    if (s.expiresAt < now) sessions.delete(id);
-  }
+function makeTurnId(now: number) {
+  return `pklock_${now}_${Math.random().toString(36).substring(2, 8)}`;
 }
 
 export async function POST(request: NextRequest) {
@@ -66,10 +85,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, message: '데이터베이스 연결 실패' }, { status: 500 });
     }
 
-    cleanupExpired();
     const now = Date.now();
 
-    // ── 구슬 구입: 가챠권 1장 → 쇠구슬 10개 ──
+    // ── 구슬 구입: 가챠권 1장 → 쇠구슬 10개 (MongoDB에 영구 적립) ──
     if (action === 'buy') {
       const machineOps = await getGachaMachineOps(db);
       if (machineOps.suspended) {
@@ -85,12 +103,48 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const ticketRes = await db.collection('gacha_tickets').findOneAndUpdate(
+      const quota = await tryConsumeDailyQuota(db, member, 'pachinko_balls', BALLS_PER_TICKET, PACHINKO_DAILY_BALL_LIMIT, now);
+      if (!quota.allowed) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `오늘 파친코 구슬 구매 한도(하루 ${PACHINKO_DAILY_BALL_LIMIT}개)를 모두 사용했습니다. (오늘 구매 ${quota.usedBefore}개) 내일 다시 도전해주세요!`,
+          },
+          { status: 429 }
+        );
+      }
+
+      // 파친코는 기기가 1개뿐이므로 피규어/인형 크레인처럼 1인 독점(대당첨까지 다른 멤버는 대기) 방식으로 운영
+      const beforeLock = await getPachinkoLock(db);
+      const alreadyOwner = beforeLock.active && beforeLock.member === member;
+      const claimedLock = await claimOrRefreshPachinkoLock(db, member, makeTurnId(now));
+      if (!claimedLock) {
+        const current = await getPachinkoLock(db);
+        return NextResponse.json(
+          {
+            success: false,
+            lockedBy: current.member,
+            message: `현재 ${current.member}님이 파친코를 이용 중입니다. 대당첨하거나 종료할 때까지 잠시만 기다려주세요!`,
+          },
+          { status: 409 }
+        );
+      }
+
+      const ticketRes = (await db.collection('gacha_tickets').findOneAndUpdate(
         { _id: member as any, tickets: { $gte: 1 } },
-        { $inc: { tickets: -1, totalPlayed: 1 }, $set: { updatedAt: now } },
+        {
+          $inc: { tickets: -1, totalPlayed: 1, pachinkoBalls: BALLS_PER_TICKET },
+          $set: { updatedAt: now },
+        },
         { returnDocument: 'after' }
-      );
+      )) as any;
       if (!ticketRes) {
+        // 신규 점유였는데 가챠권이 부족해 플레이가 성립되지 않으면 즉시 기기 점유를 해제
+        if (!alreadyOwner) {
+          await releasePachinkoLock(db);
+        }
+        // 실제 구매가 성립하지 않았으므로 방금 소모한 하루 쿼터도 되돌린다
+        await releaseDailyQuota(db, member, 'pachinko_balls', BALLS_PER_TICKET, now);
         const currentDoc = (await db.collection('gacha_tickets').findOne({ _id: member as any })) as any;
         const curTickets = Math.max(0, Number(currentDoc?.tickets) || 0);
         return NextResponse.json(
@@ -105,84 +159,174 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const sessionId = `pk_${now}_${Math.random().toString(36).substring(2, 8)}`;
-      sessions.set(sessionId, {
+      const ticketsByMember = await getAllMemberTicketBalances(db);
+
+      await recordGachaLog(db, {
+        type: 'pachinko',
         member,
-        spinsRemaining: BALLS_PER_TICKET,
-        expiresAt: now + 30 * 60 * 1000,
+        message: `[파친코] ${member}님이 가챠권 1장으로 쇠구슬 ${BALLS_PER_TICKET}개 구입 (보유 ${ticketRes.pachinkoBalls}개)`,
+        meta: { balls: BALLS_PER_TICKET, pachinkoBalls: ticketRes.pachinkoBalls },
+        createdAt: now,
       });
+
+      return NextResponse.json({
+        success: true,
+        balls: BALLS_PER_TICKET,
+        pachinkoBalls: Math.max(0, Number(ticketRes.pachinkoBalls) || 0),
+        pachinkoBallsUpdatedAt: now,
+        ticketsByMember,
+        pachinkoLock: claimedLock,
+        dailyQuota: { used: quota.usedAfter, limit: PACHINKO_DAILY_BALL_LIMIT },
+      });
+    }
+
+    // ── 구슬 발사: 발사 즉시 보유량에서 차감하고 "처리 대기" 칸으로 옮겨 영구 반영 ──
+    // (아직 챠카에 도달했는지는 모르지만, 발사된 구슬은 어차피 소모되는 것이 정상 동작)
+    // 2026-12-01: 구매 개수(하루 30개)와 별개로, 보유 경로(구매/대당첨 보너스)에 상관없이
+    // "쇠구슬을 실제로 쏘는 횟수" 자체도 멤버당 하루 30회로 제한한다.
+    if (action === 'launch') {
+      const launchQuota = await tryConsumeDailyQuota(db, member, 'pachinko_launches', 1, PACHINKO_DAILY_LAUNCH_LIMIT, now);
+      if (!launchQuota.allowed) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `오늘 쇠구슬 이용 횟수(하루 ${PACHINKO_DAILY_LAUNCH_LIMIT}회)를 모두 사용했습니다. 내일 다시 도전해주세요!`,
+          },
+          { status: 429 }
+        );
+      }
+
+      const res = (await db.collection('gacha_tickets').findOneAndUpdate(
+        { _id: member as any, pachinkoBalls: { $gte: 1 } },
+        { $inc: { pachinkoBalls: -1, pachinkoPendingLaunches: 1 }, $set: { updatedAt: now } },
+        { returnDocument: 'after' }
+      )) as any;
+      if (!res) {
+        // 실제로 발사되지 않았으므로 방금 소모한 하루 이용 횟수를 되돌린다
+        await releaseDailyQuota(db, member, 'pachinko_launches', 1, now);
+        return NextResponse.json({ success: false, message: '보유 쇠구슬이 없습니다.' }, { status: 400 });
+      }
+      return NextResponse.json({
+        success: true,
+        pachinkoBalls: Math.max(0, Number(res.pachinkoBalls) || 0),
+        pachinkoBallsUpdatedAt: now,
+        dailyLaunchQuota: { used: launchQuota.usedAfter, limit: PACHINKO_DAILY_LAUNCH_LIMIT },
+      });
+    }
+
+    // ── 하트비트: 플레이 중인 동안 공유 턴 락 TTL 연장 (8초 간격 클라이언트 호출) ──
+    if (action === 'heartbeat') {
+      const refreshed = await claimOrRefreshPachinkoLock(db, member, makeTurnId(now));
+      if (!refreshed) {
+        return NextResponse.json(
+          { success: false, lockLost: true, message: '파친코 점유가 해제되었습니다.' },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json({ success: true, pachinkoLock: refreshed });
+    }
+
+    // ── 역교환: 보유 쇠구슬을 가챠권으로 — 50개 단위, 원하는 장수를 직접 선택 (미지정 시 최대치) ──
+    if (action === 'exchange') {
+      const beforeDoc = (await db.collection('gacha_tickets').findOne({ _id: member as any })) as any;
+      const have = Math.max(0, Number(beforeDoc?.pachinkoBalls) || 0);
+      const maxTickets = Math.floor(have / BALLS_PER_TICKET_EXCHANGE);
+      if (maxTickets < 1) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `쇠구슬이 ${BALLS_PER_TICKET_EXCHANGE}개 이상 있어야 가챠권으로 교환할 수 있습니다. (보유 ${have}개)`,
+          },
+          { status: 400 }
+        );
+      }
+      const requestedCount = Number(body?.count);
+      const ticketsGranted =
+        Number.isInteger(requestedCount) && requestedCount > 0 ? Math.min(requestedCount, maxTickets) : maxTickets;
+      const ballsUsed = ticketsGranted * BALLS_PER_TICKET_EXCHANGE;
+
+      const res = (await db.collection('gacha_tickets').findOneAndUpdate(
+        { _id: member as any, pachinkoBalls: { $gte: ballsUsed } },
+        { $inc: { pachinkoBalls: -ballsUsed, tickets: ticketsGranted }, $set: { updatedAt: now } },
+        { returnDocument: 'after' }
+      )) as any;
+      if (!res) {
+        return NextResponse.json(
+          { success: false, message: '보유 쇠구슬 수량이 변경되었습니다. 다시 시도해주세요.' },
+          { status: 409 }
+        );
+      }
 
       const ticketsByMember = await getAllMemberTicketBalances(db);
 
       await recordGachaLog(db, {
         type: 'pachinko',
         member,
-        message: `[파친코] ${member}님이 가챠권 1장으로 쇠구슬 ${BALLS_PER_TICKET}개 구입`,
-        meta: { sessionId, balls: BALLS_PER_TICKET },
+        message: `[파친코] ${member}님이 쇠구슬 ${ballsUsed}개를 가챠권 ${ticketsGranted}장으로 교환`,
+        meta: { exchangedBalls: ballsUsed, ticketsGranted },
         createdAt: now,
       });
 
       return NextResponse.json({
         success: true,
-        sessionId,
-        balls: BALLS_PER_TICKET,
+        exchangedBalls: ballsUsed,
+        ticketsGranted,
+        pachinkoBalls: Math.max(0, Number(res.pachinkoBalls) || 0),
+        pachinkoBallsUpdatedAt: now,
         ticketsByMember,
+        message: `🔄 쇠구슬 ${ballsUsed}개를 가챠권 ${ticketsGranted}장으로 교환했습니다!`,
       });
     }
 
     // ── 스타트 챠카 진입: 디지털 릴 회전 및 대당첨 판정 ──
     if (action === 'spin') {
-      const sessionId = String(body?.sessionId || '');
-      const session = sessions.get(sessionId);
-      if (!session || session.member !== member) {
+      // 파친코는 1인 독점 — 다른 멤버가 점유 중이면 판정을 내줄 수 없음 (경제적 판정 시점에만 재확인)
+      const claimedLock = await claimOrRefreshPachinkoLock(db, member, makeTurnId(now));
+      if (!claimedLock) {
+        const current = await getPachinkoLock(db);
         return NextResponse.json(
-          { success: false, message: '세션이 만료되었습니다. 구슬을 다시 구입해주세요.' },
-          { status: 400 }
+          {
+            success: false,
+            lockedBy: current.member,
+            message: `현재 ${current.member}님이 파친코를 이용 중입니다.`,
+          },
+          { status: 409 }
         );
       }
-      if (session.spinsRemaining <= 0) {
+
+      // "발사된 구슬" 중 아직 처리되지 않은 것 하나를 소모 — launch 없이 spin만 반복 호출하는 위조 차단
+      const consumeRes = (await db.collection('gacha_tickets').findOneAndUpdate(
+        { _id: member as any, pachinkoPendingLaunches: { $gte: 1 } },
+        { $inc: { pachinkoPendingLaunches: -1 }, $set: { updatedAt: now } },
+        { returnDocument: 'after' }
+      )) as any;
+      if (!consumeRes) {
         return NextResponse.json(
-          { success: false, message: '이번 구슬로 돌릴 수 있는 회전을 모두 사용했습니다.' },
+          { success: false, message: '처리할 발사 기록이 없습니다. 먼저 구슬을 발사해주세요.' },
           { status: 400 }
         );
       }
 
-      session.spinsRemaining -= 1;
-      sessions.set(sessionId, session);
-
-      const won = Math.random() < JACKPOT_RATE;
+      const sym = rollJackpotSymbol();
+      const won = Boolean(sym);
       let reels: string[];
-      let rewardAmount = 0;
-      let winRecord: GachaWinRecord | null = null;
       let bonusBalls = 0;
+      let pachinkoBallsAfter = Math.max(0, Number(consumeRes.pachinkoBalls) || 0);
 
-      if (won) {
-        const sym = pickJackpotSymbol();
+      if (sym) {
         reels = [sym.key, sym.key, sym.key];
-        rewardAmount = sym.reward;
-        bonusBalls = FEVER_BONUS_BALLS;
-        // 페버 구간 보너스 구슬만큼 추가 회전 허용
-        session.spinsRemaining += bonusBalls;
-        sessions.set(sessionId, session);
+        // 대당첨 보상은 쇠구슬뿐 (SOL 지급 없음) — 심볼을 3번 반복한 숫자만큼 지급 (예: 7 → 777개, 3 → 333개)
+        bonusBalls = Number(`${sym.key}${sym.key}${sym.key}`);
 
-        await db.collection('gacha_tickets').updateOne(
+        const bonusRes = (await db.collection('gacha_tickets').findOneAndUpdate(
           { _id: member as any },
-          { $inc: { totalWins: 1 }, $set: { updatedAt: now } }
-        );
-        winRecord = {
-          id: `gwin_${now}_${Math.random().toString(36).substring(2, 7)}`,
-          member,
-          boxId: `pachinko_${now}`,
-          boxLabel: `파친코 대당첨 ${sym.label}${sym.label}${sym.label} (페버!)`,
-          colorTheme: 'gold',
-          rewardType: 'SOL',
-          rewardAmount,
-          unboxed: true,
-          claimStatus: 'unclaimed',
-          notified: false,
-          createdAt: now,
-        };
-        await db.collection('gacha_wins').insertOne({ ...winRecord, _id: winRecord.id as any });
+          { $inc: { pachinkoBalls: bonusBalls }, $set: { updatedAt: now } },
+          { returnDocument: 'after' }
+        )) as any;
+        pachinkoBallsAfter = Math.max(0, Number(bonusRes?.pachinkoBalls) || pachinkoBallsAfter);
+
+        // 대당첨 = 성공 → 다른 멤버가 바로 이용할 수 있도록 기기 점유를 즉시 초기화
+        await releasePachinkoLock(db);
       } else {
         // 꽝 — 3개가 전부 같아지지 않도록 보정하되, 2개까지는 맞춰서 아쉬운 연출(리치)을 살림
         const pool = REEL_SYMBOLS.map((s) => s.key);
@@ -200,9 +344,9 @@ export async function POST(request: NextRequest) {
         type: 'pachinko',
         member,
         message: won
-          ? `🎊 [파친코] ${member}님 대당첨! ${reels.join('')} (+${rewardAmount} SOL, 보너스 구슬 ${bonusBalls}개)`
+          ? `🎊 [파친코] ${member}님 대당첨! ${reels.join('')} (보너스 구슬 ${bonusBalls}개)`
           : `[파친코] ${member}님 스타트 챠카 - 꽝 (${reels.join('')})`,
-        meta: { sessionId, reels, won, rewardAmount, bonusBalls },
+        meta: { reels, won, bonusBalls, pachinkoBalls: pachinkoBallsAfter },
         createdAt: now,
       });
 
@@ -216,8 +360,7 @@ export async function POST(request: NextRequest) {
               `━━━━━━━━━━━━━━━━━━\n` +
               `👤 <b>당첨 멤버:</b> <b>${member}</b>\n` +
               `🎰 <b>릴 결과:</b> ${reels.join(' ')}\n` +
-              `🎁 <b>획득 보상:</b> ${rewardAmount} SOL\n` +
-              `⚡ <b>페버 보너스:</b> 쇠구슬 +${bonusBalls}개\n` +
+              `🎁 <b>획득 보상:</b> 쇠구슬 +${bonusBalls}개\n` +
               `⏰ <b>당첨 일시:</b> ${kstDate} (KST)\n` +
               `━━━━━━━━━━━━━━━━━━`;
             const teleResp = await fetch(`https://api.telegram.org/bot${teleToken}/sendMessage`, {
@@ -239,13 +382,10 @@ export async function POST(request: NextRequest) {
         success: true,
         won,
         reels,
-        rewardAmount,
         bonusBalls,
-        winRecord,
-        spinsRemaining: session.spinsRemaining,
-        message: won
-          ? `🎊 대당첨! ${reels.join('')} +${rewardAmount} SOL · 보너스 구슬 ${bonusBalls}개!`
-          : '아쉽습니다... 다음 구슬로!',
+        pachinkoBalls: pachinkoBallsAfter,
+        pachinkoBallsUpdatedAt: now,
+        message: won ? `🎊 대당첨! ${reels.join('')} · 보너스 구슬 ${bonusBalls}개!` : '아쉽습니다... 다음 구슬로!',
       });
     }
 

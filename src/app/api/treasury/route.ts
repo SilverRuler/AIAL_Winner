@@ -228,6 +228,18 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // 2.5. 수동 잔고 보정값 — 운영자가 실수로 더 보낸 금액 등, 향후 해당 멤버 지급 시 자동으로
+    // 상쇄될 "회수 예정" 금액을 지갑 잔고에 임시로 더해 보여주기 위한 값 (treasury_cache에 수동 기록)
+    let balanceAdjustmentSol = 0;
+    let balanceAdjustmentLabel = '';
+    if (col) {
+      const adjDoc = (await col.findOne({ _id: 'manual_balance_adjustment' as any })) as any;
+      if (adjDoc && typeof adjDoc.amountSol === 'number') {
+        balanceAdjustmentSol = adjDoc.amountSol;
+        balanceAdjustmentLabel = typeof adjDoc.label === 'string' ? adjDoc.label : '';
+      }
+    }
+
     // 3. 식사배틀 + 가챠 전체 신청 가능 리워드 집계 (실시간 DB 조회)
     let mealAvailableWinsTotal = 0;
     let mealClaimable5WinsTotal = 0;
@@ -326,8 +338,11 @@ export async function GET(request: NextRequest) {
     }
 
     const totalClaimableSol = roundSol(mealPendingSol + gachaPendingSol);
+    // 수동 보정값(회수 예정 금액)까지 합산한 실질 잔고 기준으로 예상 남은 잔고를 산출
     const estimatedRemainingSol =
-      typeof balanceSol === 'number' ? roundSol(balanceSol - totalClaimableSol) : null;
+      typeof balanceSol === 'number'
+        ? roundSol(balanceSol + balanceAdjustmentSol - totalClaimableSol)
+        : null;
     const estimatedRemainingKrw =
       typeof estimatedRemainingSol === 'number' && typeof solPriceKrw === 'number'
         ? Math.round(estimatedRemainingSol * solPriceKrw)
@@ -339,12 +354,17 @@ export async function GET(request: NextRequest) {
       typeof balanceSol === 'number' && typeof solPriceKrw === 'number'
         ? Math.round(balanceSol * solPriceKrw)
         : null;
+    const balanceAdjustmentKrw =
+      typeof solPriceKrw === 'number' ? Math.round(balanceAdjustmentSol * solPriceKrw) : null;
 
     return NextResponse.json({
       success: true,
       address: OPERATOR_SOL_ADDRESS,
       balanceSol,
       balanceKrw,
+      balanceAdjustmentSol: balanceAdjustmentSol || null,
+      balanceAdjustmentKrw: balanceAdjustmentSol ? balanceAdjustmentKrw : null,
+      balanceAdjustmentLabel: balanceAdjustmentSol ? balanceAdjustmentLabel : null,
       balanceUpdatedAt,
       nextBalanceUpdateAt: balanceUpdatedAt ? balanceUpdatedAt + BALANCE_CACHE_TTL_MS : null,
       solPriceKrw,

@@ -180,9 +180,11 @@ export const MealCard: React.FC<MealCardProps> = ({
             </div>
           </div>
 
-          {/* 멤버 한 줄 코멘트 */}
+          {/* 멤버 한 줄 코멘트 — 장문으로 작성해도 2줄로 고정 클램프(line-clamp)해서, 그리드 같은 행의
+              다른 카드들이 CSS grid 기본 stretch로 인해 함께 늘어나 보이는 문제를 막는다.
+              전체 내용은 '상세보기'(MealDetailModal)에서 줄바꿈 없이 전부 확인 가능. */}
           {meal.comment && (
-            <p className="mt-1.5 text-xs sm:text-sm text-slate-300 bg-slate-800/40 px-3 py-2 rounded-xl border border-slate-800/80 italic">
+            <p className="mt-1.5 text-xs sm:text-sm text-slate-300 bg-slate-800/40 px-3 py-2 rounded-xl border border-slate-800/80 italic line-clamp-2">
               &quot;{meal.comment}&quot;
             </p>
           )}

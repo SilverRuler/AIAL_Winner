@@ -270,6 +270,48 @@ export async function GET(request: NextRequest) {
     }
 
     const recentWins = allWinsRaw.map(formatWin);
+
+    // SOL 이 아닌 보상(가챠권·쇠구슬)으로 끝나는 미니게임 당첨도 "UFO 가챠 당첨 현황"에 함께 보여주기 위한 피드.
+    // gacha_wins 에 넣으면 SOL 리워드 집계가 틀어지므로 로그(gacha_logs)에서 당첨 건만 골라 별도로 내려준다.
+    // (캡슐토이·777 은 SOL 보상이라 이미 gacha_wins → recentWins 에 포함됨)
+    const minigameWinLogs = (await db
+      .collection('gacha_logs')
+      .find(
+        {
+          $or: [
+            { type: 'janken', 'meta.outcome': 'win' },
+            { type: 'pachinko', 'meta.won': true },
+            { type: 'roulette', 'meta.actualDelta': { $gt: 0 } },
+          ],
+        },
+        { projection: { id: 1, type: 1, member: 1, meta: 1, createdAt: 1 } }
+      )
+      .sort({ createdAt: -1 })
+      .limit(300)
+      .toArray()) as any[];
+    const minigameWins = minigameWinLogs.map((doc) => {
+      const m = doc.meta || {};
+      let boxLabel = '';
+      let rewardText = '';
+      if (doc.type === 'janken') {
+        boxLabel = '짱켄맨 승리';
+        rewardText = `가챠권 +${Number(m.ticketsAwarded) || 0}장`;
+      } else if (doc.type === 'pachinko') {
+        boxLabel = `파친코 대당첨 ${Array.isArray(m.reels) ? m.reels.join('') : ''}`.trim();
+        rewardText = `보너스 구슬 ${Number(m.bonusBalls) || 0}개`;
+      } else {
+        boxLabel = m.resultType === 'double' ? '룰렛 전액 2배' : '룰렛 당첨';
+        rewardText = `가챠권 +${Number(m.actualDelta) || 0}장`;
+      }
+      return {
+        id: doc.id || String(doc._id),
+        member: doc.member,
+        boxLabel,
+        rewardText,
+        source: doc.type,
+        createdAt: typeof doc.createdAt === 'number' ? doc.createdAt : 0,
+      };
+    });
     const unclaimedWins = allWinsRaw
       .filter((d: any) => (d.claimStatus || 'unclaimed') === 'unclaimed')
       .map(formatWin);
@@ -349,6 +391,7 @@ export async function GET(request: NextRequest) {
         ticketsByMember,
         unclaimedWins,
         recentWins,
+        minigameWins,
         recentLogs,
         recentLogsMachineIndex: qMachineIdx ?? null,
         totalLogCount,

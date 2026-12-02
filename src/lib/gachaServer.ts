@@ -43,7 +43,8 @@ export type GachaLogType =
   | 'slot'
   | 'janken'
   | 'pachinko'
-  | 'roulette';
+  | 'roulette'
+  | 'medal';
 
 export interface GachaLogInput {
   type: GachaLogType;
@@ -225,13 +226,14 @@ export interface GachaMachineOps {
   updatedBy?: string;
 }
 
-export type GachaMinigameKey = 'slot' | 'janken' | 'pachinko' | 'roulette';
-export const GACHA_MINIGAME_KEYS: GachaMinigameKey[] = ['slot', 'janken', 'pachinko', 'roulette'];
+export type GachaMinigameKey = 'slot' | 'janken' | 'pachinko' | 'roulette' | 'medal';
+export const GACHA_MINIGAME_KEYS: GachaMinigameKey[] = ['slot', 'janken', 'pachinko', 'roulette', 'medal'];
 export const GACHA_MINIGAME_LABELS: Record<GachaMinigameKey, string> = {
   slot: '777 슬롯머신',
   janken: '짱켄맨',
   pachinko: '파친코',
   roulette: '룰렛',
+  medal: '메달 푸셔',
 };
 
 const gOpsCache = globalThis as unknown as {

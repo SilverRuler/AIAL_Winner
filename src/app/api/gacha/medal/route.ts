@@ -3,6 +3,8 @@ import { getDatabase } from '@/lib/mongodb';
 import {
   getAllMemberTicketBalances,
   getGachaMachineOps,
+  getLatestScheduledCheckpoint,
+  getNextScheduledResetInfo,
   getTelegramConfig,
   recordGachaLog,
   releaseDailyQuota,
@@ -48,6 +50,7 @@ type MedalDoc = {
   lock?: MedalLock | null;
   medals?: number[][];
   prizes?: MedalPrize[];
+  refillKey?: string; // 마지막으로 리필을 적용한 정기 체크포인트 (KST 10:30/14:00/23:00)
   updatedAt?: number;
 };
 
@@ -79,8 +82,10 @@ function validPose(arr: unknown, len: number, bounds: [number, number][]): numbe
 const POS_B: [number, number][] = [[-1.4, 1.4], [-0.3, 2.6], [-1.3, 2.2]];
 const Q_B: [number, number][] = [[-1.01, 1.01], [-1.01, 1.01], [-1.01, 1.01], [-1.01, 1.01]];
 
+// 당첨된 상품은 즉시 채우지 않고, 정기 리필 시각(KST 10:30 / 14:00 / 23:00)이 지나면 빈 자리를 채운다
 async function loadDoc(db: any, now: number): Promise<MedalDoc> {
   const coll = db.collection(COLL);
+  const refillKey = getLatestScheduledCheckpoint(now).key;
   let doc = (await coll.findOne({ _id: MACHINE_ID })) as MedalDoc | null;
   if (!doc) {
     const fresh: MedalDoc = {
@@ -88,13 +93,27 @@ async function loadDoc(db: any, now: number): Promise<MedalDoc> {
       lock: null,
       medals: [],
       prizes: Array.from({ length: PRIZE_COUNT }, (_, i) => newPrize(now, i)),
+      refillKey,
       updatedAt: now,
     };
     await coll.updateOne({ _id: MACHINE_ID }, { $setOnInsert: fresh }, { upsert: true });
     doc = (await coll.findOne({ _id: MACHINE_ID })) as MedalDoc;
   }
+  if (doc.refillKey !== refillKey) {
+    const prizes = [...(doc.prizes || [])].slice(0, PRIZE_COUNT);
+    let i = 0;
+    while (prizes.length < PRIZE_COUNT) prizes.push(newPrize(now, 10 + i++));
+    // 동시 요청 중 한 번만 적용 (refillKey 조건)
+    await coll.updateOne({ _id: MACHINE_ID, refillKey: doc.refillKey ?? { $exists: false } }, { $set: { prizes, refillKey } });
+    doc = (await coll.findOne({ _id: MACHINE_ID })) as MedalDoc;
+  }
   return doc;
 }
+
+const refillView = (prizes: MedalPrize[] | undefined, now: number) => {
+  const n = getNextScheduledResetInfo(now);
+  return { count: (prizes || []).length, max: PRIZE_COUNT, nextAt: n.nextResetAt, nextLabel: n.nextResetLabel };
+};
 
 const lockView = (lock: MedalLock | null | undefined, now: number) =>
   lock && lock.expiresAt > now ? { active: true, member: lock.member, expiresAt: lock.expiresAt } : { active: false, member: null, expiresAt: 0 };
@@ -160,6 +179,7 @@ export async function POST(request: NextRequest) {
         lock: lockView(doc.lock, now),
         turnId: doc.lock && doc.lock.member === member && doc.lock.expiresAt > now ? doc.lock.turnId : null,
         field: { medals: doc.medals || [], prizes: doc.prizes || [] },
+        refill: refillView(doc.prizes, now),
         dailyBuy: { used: Number(quotaDoc?.count) || 0, limit: MEDAL_DAILY_TICKET_LIMIT },
         config: { medalsPerTicket: MEDALS_PER_TICKET, prizeReward: MEDAL_PRIZE_REWARD, prizeDailyLimit: MEDAL_DAILY_PRIZE_LIMIT },
       });
@@ -271,6 +291,7 @@ export async function POST(request: NextRequest) {
       let prizes: MedalPrize[] = [...(doc.prizes || [])];
       const wins: GachaWinRecord[] = [];
       const rejected: string[] = [];
+      const wonAccepted = new Set<string>();
       const wonIds: string[] = Array.isArray(body?.wonPrizeIds) ? body.wonPrizeIds.map(String).slice(0, PRIZE_COUNT) : [];
       for (const pid of wonIds) {
         const idx = prizes.findIndex((p) => p.id === pid);
@@ -339,8 +360,10 @@ export async function POST(request: NextRequest) {
           }
         } catch {}
         wins.push(win);
-        prizes[idx] = newPrize(now, idx);
+        wonAccepted.add(prize.id);
       }
+      // 당첨된 상품은 자리에서 빠지고, 다음 정기 리필(10:30/14:00/23:00)에 채워진다
+      if (wonAccepted.size) prizes = prizes.filter((p) => !wonAccepted.has(p.id));
 
       // ── 필드 스냅샷 저장 ──
       const set: Record<string, unknown> = { updatedAt: now };
@@ -387,6 +410,7 @@ export async function POST(request: NextRequest) {
         medals: ticketDoc ? Math.max(0, Math.floor(Number(ticketDoc.medals) || 0)) : await memberMedals(db, member),
         accepted: { inserted, returned },
         prizes,
+        refill: refillView(prizes, now),
         wins,
         rejected,
         lock: action === 'leave' ? lockView(null, now) : lockView(nextLock, now),

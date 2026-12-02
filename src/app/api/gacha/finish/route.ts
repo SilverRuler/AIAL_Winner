@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { GachaBoxItem, GachaWinRecord } from '@/types/gacha';
+import { saveReplayForWin } from '@/lib/gachaReplay';
 import {
   GACHA_PHYSICS,
   GACHA_TOTAL_SLOTS,
@@ -197,6 +198,22 @@ export async function POST(request: NextRequest) {
     const ticketInc: Record<string, number> = { totalPlayed: 1 };
     if (wonRecords.length > 0) {
       ticketInc.totalWins = wonRecords.length;
+      // 하이라이트 리플레이: 이번 턴 관전 프레임(최근 30초)을 첫 당첨 기록에 붙여 저장
+      try {
+        const first = wonRecords[0];
+        const saved = await saveReplayForWin(db, {
+          winId: first.id,
+          machineIndex,
+          member,
+          boxLabel: first.boxLabel,
+          rarity: first.rarity,
+          items: currentItems,
+          now,
+        });
+        if (saved) for (const r of wonRecords) r.hasReplay = true, (r as any).replayId = first.id;
+      } catch (e) {
+        console.error('replay save error', e);
+      }
       await db.collection('gacha_wins').insertMany(wonRecords.map((r) => ({ ...r, _id: r.id as any })));
     }
 

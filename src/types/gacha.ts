@@ -66,6 +66,9 @@ export interface GachaWinRecord {
   rewardType: GachaRewardType;
   rewardAmount: number;
   rarity?: GachaRarity;
+  /** 하이라이트 리플레이 보유 여부 (replayId = gacha_replays._id) */
+  hasReplay?: boolean;
+  replayId?: string;
   unboxed: boolean;
   claimStatus: 'unclaimed' | 'pending' | 'completed';
   walletAddress?: string;

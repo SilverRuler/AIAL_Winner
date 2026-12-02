@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { GACHA_MACHINE_COUNT } from '@/constants/gacha';
 import { getDatabase } from '@/lib/mongodb';
 import { isGachaMachineSuspendedFast } from '@/lib/gachaServer';
+import { recordLiveFrame } from '@/lib/gachaReplay';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -128,6 +129,9 @@ export async function POST(request: NextRequest) {
     };
 
     hub.frames.set(machineIndex, frame);
+    try {
+      recordLiveFrame(frame);
+    } catch {}
     const set = hub.listeners.get(machineIndex);
     if (set && set.size > 0) {
       const msg = { type: 'frame' as const, frame };

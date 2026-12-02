@@ -149,6 +149,7 @@ export async function GET(request: NextRequest) {
       colorTheme: doc.colorTheme,
       rewardType: doc.rewardType || 'SOL',
       rewardAmount: typeof doc.rewardAmount === 'number' ? doc.rewardAmount : 0.01,
+      ...(doc.rarity === 'gold' || doc.rarity === 'rainbow' ? { rarity: doc.rarity } : {}),
       unboxed: Boolean(doc.unboxed),
       claimStatus: doc.claimStatus || 'unclaimed',
       walletAddress: doc.walletAddress || '',

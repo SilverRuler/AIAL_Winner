@@ -1,4 +1,4 @@
-import { GachaBoxItem, GachaColorTheme } from '@/types/gacha';
+import { GachaBoxItem, GachaColorTheme, GachaRarity } from '@/types/gacha';
 
 /**
  * UFO 브릿지 크레인 (2-Bar 하시와타시) + 인형 가챠 + 밀판 물리 및 스테이지 상수
@@ -318,6 +318,40 @@ export const GACHA_SLOT_REWARD_AMOUNTS = [
   0.0025, 0.001, 0.002, 0.003, 0.001, 0.0015, 0.001, 0.001, 0.005,
 ] as const;
 
+/**
+ * 레어 상품: 기계를 새로 채울 때(초기화·정기 리셋·리필)마다 한 번 굴려서 상품 1개를 레어로 지정.
+ *   - 무지개: 확률 3%, 보상 ×5 / 황금: 확률 12%, 보상 ×2 (그 외 일반)
+ * 레어 여부는 서버가 정하고 클라이언트는 표시(빛나는 연출)만 한다.
+ */
+export const GACHA_RARITY_TABLE = {
+  rainbow: { chance: 0.03, multiplier: 5, label: '🌈 무지개' },
+  gold: { chance: 0.12, multiplier: 2, label: '✨ 황금' },
+} as const;
+
+export function rollMachineRarity(): GachaRarity | undefined {
+  const r = Math.random();
+  if (r < GACHA_RARITY_TABLE.rainbow.chance) return 'rainbow';
+  if (r < GACHA_RARITY_TABLE.rainbow.chance + GACHA_RARITY_TABLE.gold.chance) return 'gold';
+  return undefined;
+}
+
+export function getRarityMultiplier(rarity?: GachaRarity | null): number {
+  return rarity && GACHA_RARITY_TABLE[rarity] ? GACHA_RARITY_TABLE[rarity].multiplier : 1;
+}
+
+export function getRarityLabel(rarity?: GachaRarity | null): string {
+  return rarity && GACHA_RARITY_TABLE[rarity] ? GACHA_RARITY_TABLE[rarity].label : '';
+}
+
+/** 상품 목록 중 1개에 레어 등급을 굴려서 부여 (원본 배열을 그대로 수정해 반환) */
+export function applyMachineRarity(items: GachaBoxItem[]): GachaBoxItem[] {
+  const rarity = rollMachineRarity();
+  if (rarity && items.length > 0) {
+    items[Math.floor(Math.random() * items.length)].rarity = rarity;
+  }
+  return items;
+}
+
 export function getBoxRewardAmount(slotIndex: number): number {
   const safeIdx = Math.max(0, Math.min(GACHA_SLOT_REWARD_AMOUNTS.length - 1, slotIndex));
   return GACHA_SLOT_REWARD_AMOUNTS[safeIdx];
@@ -468,16 +502,16 @@ export function isBoxAtInitialPose(
 export function createSingleMachineItems(machineIndex: number, nowTs = Date.now()): GachaBoxItem[] {
   const safeSlot = normalizeMachineIndex(machineIndex, 0);
   if (isPusherSlot(safeSlot)) {
-    return Array.from({ length: PUSHER_TOTAL_COUNT }, (_, seatIdx) =>
-      createBoxForSlot(safeSlot, nowTs + seatIdx, seatIdx)
+    return applyMachineRarity(
+      Array.from({ length: PUSHER_TOTAL_COUNT }, (_, seatIdx) => createBoxForSlot(safeSlot, nowTs + seatIdx, seatIdx))
     );
   }
   if (isPlushSlot(safeSlot)) {
-    return Array.from({ length: PLUSH_MOUND_COUNT }, (_, seatIdx) =>
-      createBoxForSlot(safeSlot, nowTs + seatIdx, seatIdx)
+    return applyMachineRarity(
+      Array.from({ length: PLUSH_MOUND_COUNT }, (_, seatIdx) => createBoxForSlot(safeSlot, nowTs + seatIdx, seatIdx))
     );
   }
-  return [createBoxForSlot(safeSlot, nowTs, 0)];
+  return applyMachineRarity([createBoxForSlot(safeSlot, nowTs, 0)]);
 }
 
 export function createInitialGachaBoxes(): GachaBoxItem[] {
@@ -511,5 +545,6 @@ export function sanitizeBoxForClient(box: GachaBoxItem): Omit<GachaBoxItem, 'rew
     position: box.position,
     quaternion: box.quaternion,
     isInitialState: isBoxAtInitialPose(box),
+    ...(box.rarity ? { rarity: box.rarity } : {}),
   };
 }

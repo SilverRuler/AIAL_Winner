@@ -6,6 +6,8 @@ import {
   GACHA_TOTAL_SLOTS,
   getBoxRewardAmount,
   getMachineDocId,
+  getRarityLabel,
+  getRarityMultiplier,
   getMachineLabel,
   isBoxAtInitialPose,
   normalizeMachineIndex,
@@ -171,7 +173,9 @@ export async function POST(request: NextRequest) {
     const wonRecords: GachaWinRecord[] = [];
     for (let i = 0; i < wonBoxes.length; i++) {
       const won = wonBoxes[i];
-      const rewardAmount = getBoxRewardAmount(won.slotIndex);
+      // 레어(황금/무지개) 상품은 서버에 저장된 등급 기준으로 보상 배수 적용
+      const rarity = won.rarity === 'gold' || won.rarity === 'rainbow' ? won.rarity : undefined;
+      const rewardAmount = Number((getBoxRewardAmount(won.slotIndex) * getRarityMultiplier(rarity)).toFixed(6));
       const winRecord: GachaWinRecord = {
         id: `gwin_${now}_${i}_${Math.random().toString(36).substring(2, 7)}`,
         member,
@@ -180,6 +184,7 @@ export async function POST(request: NextRequest) {
         colorTheme: won.colorTheme,
         rewardType: won.rewardType || 'SOL',
         rewardAmount,
+        ...(rarity ? { rarity } : {}),
         unboxed: true,
         claimStatus: 'unclaimed',
         notified: false,
@@ -235,7 +240,7 @@ export async function POST(request: NextRequest) {
         : '';
     const actionSummary =
       wonRecords.length > 0
-        ? `🎉 [${machineIndex + 1}번 가챠판] ${member}님이 ${wonRecords.map((w) => w.boxLabel).join(', ')} 가챠에 성공! (${
+        ? `🎉 [${machineIndex + 1}번 가챠판] ${member}님이 ${wonRecords.map((w) => `${w.rarity ? getRarityLabel(w.rarity) + ' ' : ''}${w.boxLabel}`).join(', ')} 가챠에 성공! (${
             remainingItems.length > 0 ? `남은 재고 ${remainingItems.length}개` : '품절 · 리필 대기'
           }${refundNote})`
         : `[${machineIndex + 1}번 ${machineLabel}] ${member}님이 크레인을 조작하여 위치를 움직였습니다.${progressTag}`;
@@ -310,7 +315,7 @@ export async function POST(request: NextRequest) {
           .toISOString()
           .replace('T', ' ')
           .substring(0, 19);
-        const wonLabels = wonRecords.map((w) => w.boxLabel).join(', ');
+        const wonLabels = wonRecords.map((w) => `${w.rarity ? getRarityLabel(w.rarity) + ' ' : ''}${w.boxLabel}`).join(', ');
         const totalRewardSol = Number(
           wonRecords.reduce((sum, w) => sum + (w.rewardAmount || 0.01), 0).toFixed(4)
         );

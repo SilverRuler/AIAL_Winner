@@ -6,6 +6,7 @@ import {
   GachaTicketBalance,
 } from '@/types/gacha';
 import {
+  applyMachineRarity,
   createBoxForSlot,
   createSingleMachineItems,
   GACHA_ALL_SLOT_INDICES,
@@ -860,6 +861,7 @@ export function refillWonSlot(remainingItems: GachaBoxItem[], wonSlotIndex: numb
   }
 
   const newBox = createBoxForSlot(chosenSlot, nowTs);
+  applyMachineRarity([newBox]);
   if (!isSlotClear(chosenSlot)) {
     // 모든 자리에 인접 박스가 걸쳐있다면 약간 위에서 떨어뜨려 겹침 방지
     const [rx, ry, rz] = getRestingBoxPosition(chosenSlot);

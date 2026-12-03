@@ -33,6 +33,7 @@ export async function GET(request: NextRequest) {
       query.member = member;
     }
 
+    const seasonStartAt = await getGachaSeasonStartAt(db); // 시즌2부터: 획득/신청/교환 SOL 은 현재 시즌 것만 집계
     const [applications, allValidApps, allWins, allSolExchanges] = await Promise.all([
       db
         .collection('gacha_reward_applications')
@@ -45,12 +46,12 @@ export async function GET(request: NextRequest) {
         .toArray(),
       db
         .collection('gacha_wins')
-        .find({})
+        .find({ createdAt: { $gte: seasonStartAt } })
         .sort({ createdAt: 1 })
         .toArray(),
       db
         .collection('gacha_sol_exchanges')
-        .find({}, { projection: { member: 1, solUsed: 1 } })
+        .find({ createdAt: { $gte: seasonStartAt } }, { projection: { member: 1, solUsed: 1, createdAt: 1 } })
         .toArray(),
     ]);
 
@@ -71,13 +72,15 @@ export async function GET(request: NextRequest) {
 
     for (const app of allValidApps as any[]) {
       if (!app.member) continue;
-      memberUsedWins[app.member] =
-        (memberUsedWins[app.member] || 0) + (Number(app.requestedWins) || 0);
-      const appSol =
-        typeof app.rewardAmount === 'number'
-          ? app.rewardAmount
-          : roundSol((Number(app.requestedWins) || 0) * GACHA_DEFAULT_REWARD_AMOUNT);
-      memberUsedSol[app.member] = roundSol((memberUsedSol[app.member] || 0) + appSol);
+      if ((Number(app.createdAt) || 0) >= seasonStartAt) {
+        memberUsedWins[app.member] =
+          (memberUsedWins[app.member] || 0) + (Number(app.requestedWins) || 0);
+        const appSol =
+          typeof app.rewardAmount === 'number'
+            ? app.rewardAmount
+            : roundSol((Number(app.requestedWins) || 0) * GACHA_DEFAULT_REWARD_AMOUNT);
+        memberUsedSol[app.member] = roundSol((memberUsedSol[app.member] || 0) + appSol);
+      }
 
       if (Array.isArray(app.solvedQuizIds)) {
         if (!memberSolvedQuizIds[app.member]) {
@@ -137,6 +140,7 @@ export async function GET(request: NextRequest) {
       memberExchangedSol,
       memberAvailableSol,
       memberSolvedQuizIds,
+      seasonStartAt,
     });
   } catch (err: any) {
     console.error('Failed to fetch gacha reward applications:', err);

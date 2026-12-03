@@ -10,6 +10,7 @@ import {
   grantGachaTickets,
   releaseMemberSolLock,
   recordGachaLog,
+  getTelegramConfig,
 } from '@/lib/gachaServer';
 import { getClientIp, normalizeIp } from '@/lib/ip';
 
@@ -185,6 +186,29 @@ async function exchangeSolImpl(request: NextRequest) {
       },
       createdAt: now,
     });
+
+    const { token: teleToken, chatId: teleChatId } = getTelegramConfig();
+    if (teleToken && teleChatId) {
+      const telegramText =
+        `🪙 <b>[AIAL Winner] 가챠 리워드 → 가챠권 교환</b>\n` +
+        `━━━━━━━━━━━━━━━━━━\n` +
+        `👤 <b>멤버:</b> <b>${member}</b>\n` +
+        `💱 <b>교환:</b> <b>${solNeeded} SOL → 가챠권 ${ticketCount}장</b>\n` +
+        `🏆 <b>시즌 누적 획득:</b> ${totalEarnedSol} SOL\n` +
+        `📉 <b>남은 신청 가능:</b> ${availableSolAfter} SOL (교환 전 ${availableSolBefore} SOL)\n` +
+        `🎟️ <b>현재 가챠권:</b> ${newTicketBalance}장\n` +
+        `⏰ <b>일시:</b> ${kstDate} (KST)`;
+      try {
+        const teleResp = await fetch(`https://api.telegram.org/bot${teleToken}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: teleChatId, text: telegramText, parse_mode: 'HTML' }),
+        });
+        if (!teleResp.ok) console.warn('Telegram gacha sol exchange send failed:', await teleResp.text());
+      } catch (teleErr) {
+        console.error('Failed to send telegram alert for gacha sol exchange:', teleErr);
+      }
+    }
 
     return NextResponse.json({
       success: true,

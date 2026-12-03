@@ -219,3 +219,28 @@ export function getActivePresenceSummary(): PresenceSummary {
     sessions,
   };
 }
+
+/** 가챠 로비/관전용: 멤버별 현재 위치 (IP 등 민감정보 없이 이름 · 기계 · 플레이 여부 · 로비 여부만) */
+export interface GachaViewer {
+  member: string;
+  machineIndex: number | null;
+  playing: boolean;
+  lobby: boolean;
+}
+
+export function getGachaViewers(): GachaViewer[] {
+  const now = Date.now();
+  pruneExpired(now);
+  const best = new Map<string, PresenceRecord>();
+  for (const e of getPresenceMap().values()) {
+    if (e.area !== 'gacha' || !e.member) continue;
+    const prev = best.get(e.member);
+    if (!prev || e.lastSeenAt > prev.lastSeenAt) best.set(e.member, e);
+  }
+  return [...best.values()].map((e) => ({
+    member: e.member as string,
+    machineIndex: typeof e.machineIndex === 'number' ? e.machineIndex : null,
+    playing: e.isPlaying,
+    lobby: e.engine === 'Lobby',
+  }));
+}

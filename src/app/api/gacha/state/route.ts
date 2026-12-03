@@ -17,6 +17,7 @@ import {
   buildGachaPageLabel,
   getActivePresenceCount,
   recordPresence,
+  getGachaViewers,
 } from '@/lib/presence';
 
 export const dynamic = 'force-dynamic';
@@ -381,6 +382,7 @@ export async function GET(request: NextRequest) {
         success: true,
         serverNow: nowMs,
         activeUsersCount,
+        viewers: getGachaViewers(),
         nextResetAt: nextReset.nextResetAt,
         nextResetLabel: nextReset.nextResetLabel,
         machineOps,

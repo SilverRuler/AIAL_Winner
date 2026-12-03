@@ -4,6 +4,38 @@
 //  - 응원: 기계별 최근 응원 이모지를 짧게 보관하고, 시청 중인 클라이언트가 폴링으로 가져간다.
 import type { Db } from 'mongodb';
 
+// 🎬 리플레이 본문은 GCP(gem) 저장소에 둔다 (2026-12-03). 실패하면 예전처럼 MongoDB 에 저장해 잃어버리지 않게.
+//   저장소: tools/replay-store (gacha2.silverruler.xyz/replay-store/<id>, PUT 은 REPLAY_STORE_TOKEN 필요)
+const REPLAY_STORE_URL = (process.env.REPLAY_STORE_URL || 'https://gacha2.silverruler.xyz/replay-store').replace(/\/$/, '');
+
+export async function putReplayToStore(id: string, doc: Record<string, unknown>): Promise<boolean> {
+  const token = process.env.REPLAY_STORE_TOKEN || '';
+  if (!token) return false;
+  try {
+    const r = await fetch(`${REPLAY_STORE_URL}/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'x-replay-token': token },
+      body: JSON.stringify(doc),
+      signal: AbortSignal.timeout(5_000),
+    });
+    return r.ok;
+  } catch (e) {
+    console.error('putReplayToStore failed', id, (e as Error)?.message);
+    return false;
+  }
+}
+
+export async function getReplayFromStore(id: string): Promise<Record<string, unknown> | null> {
+  try {
+    const r = await fetch(`${REPLAY_STORE_URL}/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(8_000), cache: 'no-store' });
+    if (!r.ok) return null;
+    const d = await r.json();
+    return d && Array.isArray(d.frames) ? d : null;
+  } catch {
+    return null;
+  }
+}
+
 const REC_INTERVAL_MS = 140;
 const REC_MAX_FRAMES = 220; // 약 30초
 const REC_STALE_MS = 25_000;
@@ -78,17 +110,18 @@ export async function saveReplayForWin(
   if (!rec || rec.member !== args.member || args.now - rec.lastAt > REC_STALE_MS || rec.frames.length < 10) return false;
   const t0 = rec.frames[0].t;
   const frames = rec.frames.map((f) => ({ ...f, t: f.t - t0 }));
+  const doc = {
+    machineIndex: args.machineIndex,
+    member: args.member,
+    boxLabel: args.boxLabel,
+    ...(args.rarity ? { rarity: args.rarity } : {}),
+    items: args.items,
+    frames,
+    createdAt: args.now,
+  };
+  if (await putReplayToStore(args.winId, doc)) return true;
   try {
-    await db.collection('gacha_replays').insertOne({
-      _id: args.winId as any,
-      machineIndex: args.machineIndex,
-      member: args.member,
-      boxLabel: args.boxLabel,
-      ...(args.rarity ? { rarity: args.rarity } : {}),
-      items: args.items,
-      frames,
-      createdAt: args.now,
-    });
+    await db.collection('gacha_replays').insertOne({ _id: args.winId as any, ...doc });
     // 오래된 리플레이 정리 (21일)
     db.collection('gacha_replays').deleteMany({ createdAt: { $lt: args.now - 21 * 86400_000 } }).catch(() => {});
     return true;

@@ -49,6 +49,7 @@ type MedalDoc = {
   _id: string;
   lock?: MedalLock | null;
   medals?: number[][];
+  pusherPhase?: number; // 스냅샷 당시 밀판 위상
   prizes?: MedalPrize[];
   refillKey?: string; // 마지막으로 리필을 적용한 정기 체크포인트 (KST 10:30/14:00/23:00)
   updatedAt?: number;
@@ -66,8 +67,8 @@ function newPrize(now: number, i = 0): MedalPrize {
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : NaN);
-const r3 = (v: number) => Math.round(v * 1000) / 1000;
-function validPose(arr: unknown, len: number, bounds: [number, number][]): number[] | null {
+function validPose(arr: unknown, len: number, bounds: [number, number][], digits = 3): number[] | null {
+  const k = 10 ** digits;
   if (!Array.isArray(arr) || arr.length !== len) return null;
   const out: number[] = [];
   for (let i = 0; i < len; i++) {
@@ -75,7 +76,7 @@ function validPose(arr: unknown, len: number, bounds: [number, number][]): numbe
     if (Number.isNaN(v)) return null;
     const b = bounds[i];
     if (v < b[0] || v > b[1]) return null;
-    out.push(r3(v));
+    out.push(Math.round(v * k) / k);
   }
   return out;
 }
@@ -178,7 +179,7 @@ export async function POST(request: NextRequest) {
         medals: member ? await memberMedals(db, member) : 0,
         lock: lockView(doc.lock, now),
         turnId: doc.lock && doc.lock.member === member && doc.lock.expiresAt > now ? doc.lock.turnId : null,
-        field: { medals: doc.medals || [], prizes: doc.prizes || [] },
+        field: { medals: doc.medals || [], prizes: doc.prizes || [], pp: typeof doc.pusherPhase === "number" ? doc.pusherPhase : 0 },
         refill: refillView(doc.prizes, now),
         dailyBuy: { used: Number(quotaDoc?.count) || 0, limit: MEDAL_DAILY_TICKET_LIMIT },
         config: { medalsPerTicket: MEDALS_PER_TICKET, prizeReward: MEDAL_PRIZE_REWARD, prizeDailyLimit: MEDAL_DAILY_PRIZE_LIMIT },
@@ -371,18 +372,21 @@ export async function POST(request: NextRequest) {
       if (field && Array.isArray(field.medals)) {
         const medals: number[][] = [];
         for (const m of field.medals.slice(0, MAX_FIELD_MEDALS)) {
-          const pose = validPose(m, 7, [...POS_B, ...Q_B]);
+          const pose = validPose(m, 7, [...POS_B, ...Q_B], 4); // 4자리: 복원 시 겹침으로 튀는 것 방지
           if (pose) medals.push(pose);
         }
         set.medals = medals;
+        // 밀판 위상 (스냅샷과 같은 위치에서 복원해야 메달이 밀판과 겹쳐 튀지 않는다)
+        const pp = Number(field.pp);
+        set.pusherPhase = Number.isFinite(pp) && pp >= 0 && pp < 7 ? Math.round(pp * 10000) / 10000 : 0;
         if (Array.isArray(field.prizes)) {
           const posById = new Map<string, any>();
           for (const fp of field.prizes) if (fp && typeof fp.id === 'string') posById.set(fp.id, fp);
           prizes = prizes.map((p) => {
             const fp = posById.get(p.id);
             if (!fp || wonIds.includes(p.id)) return p;
-            const pp = validPose(fp.p, 3, POS_B);
-            const qq = validPose(fp.q, 4, Q_B);
+            const pp = validPose(fp.p, 3, POS_B, 4);
+            const qq = validPose(fp.q, 4, Q_B, 4);
             return pp && qq ? { ...p, p: pp, q: qq } : p;
           });
         }

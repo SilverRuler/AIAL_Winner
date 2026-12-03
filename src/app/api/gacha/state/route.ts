@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getClaimedMembers } from '@/lib/memberClaim';
 import { getDatabase } from '@/lib/mongodb';
 import { MEMBERS } from '@/constants/members';
 import {
@@ -383,6 +384,7 @@ export async function GET(request: NextRequest) {
         serverNow: nowMs,
         activeUsersCount,
         viewers: getGachaViewers(),
+        claimedMembers: getClaimedMembers(searchParams.get('cid')),
         nextResetAt: nextReset.nextResetAt,
         nextResetLabel: nextReset.nextResetLabel,
         machineOps,

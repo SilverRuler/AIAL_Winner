@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { MealEntry } from '@/types/meal';
 
-export const maxDuration = 60;
+export const maxDuration = 900; // 2026-12-04: Mistral 재시도(최대 3회 × 300초) 대기
 
 // NVIDIA NIM Vision Model (1순위 ~ 4순위)
 const NIM_API_URL = process.env.NIM_API_URL || 'https://integrate.api.nvidia.com/v1/chat/completions';
@@ -255,7 +255,8 @@ async function callNimVision(
 ): Promise<SingleEvalResult | null> {
   if (!NVIDIA_API_KEY) return null;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 55000);
+  // 2026-12-04: Mistral(1순위)은 느리지만 가장 정확 → 최대 300초까지 기다림, 나머지 모델은 기존 55초
+  const timeoutId = setTimeout(() => controller.abort(), model === NIM_MODEL_1 ? 300000 : 55000);
   try {
     const requestPayload: Record<string, any> = {
       model,
@@ -511,7 +512,15 @@ async function evaluateSingleMeal(
     }
 
     // 1순위: NIM Mistral Large (mistralai/mistral-large-4-1t-a52b)
-    const tier1Res = await callNimVision(NIM_MODEL_1, nimSystemPrompt, contentList, member);
+    // 2026-12-04: Mistral 은 느리고 가끔 에러가 나지만 음식 판단이 가장 정확 → 최대 3회까지 재시도
+    let tier1Res: SingleEvalResult | null = null;
+    for (let attempt = 1; attempt <= 3 && !tier1Res; attempt++) {
+      tier1Res = await callNimVision(NIM_MODEL_1, nimSystemPrompt, contentList, member);
+      if (!tier1Res && attempt < 3) {
+        console.warn(`[Single Meal Eval] ${NIM_MODEL_1} attempt ${attempt} failed for ${member}. Retrying in 20s...`);
+        await new Promise((r) => setTimeout(r, 20000));
+      }
+    }
     if (tier1Res) {
       return {
         score: tier1Res.score,

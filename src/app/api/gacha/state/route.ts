@@ -146,10 +146,13 @@ export async function GET(request: NextRequest) {
     }
 
     const roundSol = (v: number) => Math.round(v * 1e6) / 1e6;
+    // 가챠 시즌2 (2026-12-03): 이전 시즌 미신청 SOL 은 소멸 → 신청 가능 SOL 은 현재 시즌 당첨·신청·교환만 집계
+    const solSeasonStartAt = Number(seasonDoc?.startAt) || 0;
+    const inSolSeason = (d: any) => (Number(d?.createdAt) || 0) >= solSeasonStartAt;
     const usedWinsByMember: Record<string, number> = {};
     const usedGachaSolByMember: Record<string, number> = {};
     for (const app of validAppsRaw as any[]) {
-      if (app.member) {
+      if (app.member && inSolSeason(app)) {
         usedWinsByMember[app.member] =
           (usedWinsByMember[app.member] || 0) + (Number(app.requestedWins) || 0);
         const appSol =
@@ -162,7 +165,7 @@ export async function GET(request: NextRequest) {
       }
     }
     for (const ex of solExchangesRaw as any[]) {
-      if (ex.member) {
+      if (ex.member && inSolSeason(ex)) {
         usedGachaSolByMember[ex.member] = roundSol(
           (usedGachaSolByMember[ex.member] || 0) + (Number(ex.solUsed) || 0)
         );
@@ -172,7 +175,7 @@ export async function GET(request: NextRequest) {
     // 멤버별 총 획득 SOL 및 남은 신청 가능 SOL 집계
     const totalGachaSolByMember: Record<string, number> = {};
     for (const doc of allWinsRaw as any[]) {
-      if (!doc?.member) continue;
+      if (!doc?.member || !inSolSeason(doc)) continue;
       const amt = typeof doc.rewardAmount === 'number' ? doc.rewardAmount : 0.01;
       totalGachaSolByMember[doc.member] = roundSol(
         (totalGachaSolByMember[doc.member] || 0) + amt

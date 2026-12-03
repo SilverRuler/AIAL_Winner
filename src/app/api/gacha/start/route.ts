@@ -7,11 +7,13 @@ import {
   getGachaMachineOps,
   getNextScheduledResetInfo,
   getOrInitMachineState,
+  isAdminAuthorized,
   recordGachaLog,
   sanitizeMachineForClient,
 } from '@/lib/gachaServer';
 import { getClientIp, normalizeIp } from '@/lib/ip';
 import { consumeReservation, resolveReservationFor } from '@/lib/gachaReservation';
+import { claimMember, isValidClientId } from '@/lib/memberClaim';
 
 export async function POST(request: NextRequest) {
   try {
@@ -26,6 +28,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { success: false, message: '유효한 활동 멤버를 선택해주세요.' },
         { status: 400 }
+      );
+    }
+    // 본인 기기 확인: 다른 기기가 잡고 있는 멤버로는 시작 불가, 턴은 시작한 기기(cid)에 묶음
+    const cid: string | null = isValidClientId(body?.cid) ? body.cid : null;
+    if (!isAdminAuthorized(request, body) && (!cid || !claimMember(member, cid).ok)) {
+      return NextResponse.json(
+        { success: false, message: `${member}님은 다른 기기에서 접속 중입니다. (새로고침 후 다시 시도해주세요)` },
+        { status: 409 }
       );
     }
 
@@ -172,6 +182,7 @@ export async function POST(request: NextRequest) {
       shotIndex: 1,
       paidTickets: playCount,
       bonusPlays,
+      cid,
     };
 
     const lockRes = await db.collection('gacha_machine').findOneAndUpdate(

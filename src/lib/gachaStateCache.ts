@@ -54,7 +54,7 @@ async function loadShared(db: Db): Promise<GachaSharedRaw> {
   ] = await Promise.all([
     db.collection('gacha_wins').find({}).sort({ createdAt: -1 }).toArray(),
     db.collection('gacha_reward_applications').find({ status: { $ne: 'rejected' } }).toArray(),
-    db.collection('gacha_sol_exchanges').find({}, { projection: { member: 1, solUsed: 1 } }).toArray(),
+    db.collection('gacha_sol_exchanges').find({}, { projection: { member: 1, solUsed: 1, createdAt: 1 } }).toArray(),
     db.collection('meals').find({ isWinner: true }, { projection: { member: 1 } }).toArray(),
     db.collection('reward_applications').find({ status: { $ne: 'rejected' } }, { projection: { member: 1, requestedWins: 1 } }).toArray(),
     db.collection('gacha_win_exchanges').find({}, { projection: { member: 1, winsUsed: 1 } }).toArray(),

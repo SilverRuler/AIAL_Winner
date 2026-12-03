@@ -41,7 +41,7 @@ function normalizeQuat(q: unknown, fallback: [number, number, number, number]): 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { turnId, member, updatedItems, wonItemIds, machineIndex: rawMachineIndex } = body || {};
+    const { turnId, member, updatedItems, wonItemIds, machineIndex: rawMachineIndex, cid } = body || {};
 
     if (!turnId || !member) {
       return NextResponse.json(
@@ -111,7 +111,9 @@ export async function POST(request: NextRequest) {
     const isSameTurn = lock?.turnId === turnId && lock?.member === member;
     const withinGrace = lock?.expiresAt ? now <= lock.expiresAt + 20000 : true;
 
-    if (!isSameTurn || !withinGrace) {
+    // 턴을 시작한 기기만 결과를 제출할 수 있음 (turnId 는 관전용으로 공개돼 있음)
+    const cidMismatch = Boolean(lock?.cid) && lock.cid !== cid;
+    if (!isSameTurn || !withinGrace || cidMismatch) {
       return NextResponse.json(
         { success: false, message: '유효하지 않거나 만료된 가챠 턴입니다.' },
         { status: 409 }
@@ -168,6 +170,27 @@ export async function POST(request: NextRequest) {
           isInitialState: nextInitial,
         });
       }
+    }
+
+    // 한 번의 크레인에서 인정하는 최대 당첨 수 (실제 기록: 인형 산 #14 최대 6개, 그 외 최대 2개)
+    const maxWinsPerShot = machineIndex === 13 ? 6 : 2;
+    if (wonBoxes.length > maxWinsPerShot) {
+      console.warn(`[gacha finish] ${member} #${machineIndex + 1} 당첨 ${wonBoxes.length}개 신고 → ${maxWinsPerShot}개만 인정`);
+      const overflow = wonBoxes.splice(maxWinsPerShot);
+      for (const orig of overflow) remainingItems.push({ ...orig });
+    }
+
+    // 같은 회차 결과를 두 번 반영하지 않도록 회차 선점 (동시 중복 요청 차단)
+    const claimShotIndex = Math.max(1, Number(lock.shotIndex) || 1);
+    const shotClaim = await col.updateOne(
+      { _id: docId as any, 'lock.turnId': turnId, 'lock.member': member, 'lock.finishedShot': { $ne: claimShotIndex } },
+      { $set: { 'lock.finishedShot': claimShotIndex } }
+    );
+    if (shotClaim.modifiedCount !== 1) {
+      return NextResponse.json(
+        { success: false, message: '이미 처리된 가챠 회차입니다.' },
+        { status: 409 }
+      );
     }
 
     // 당첨 처리 (자동 리필 없음: 운영자가 '가챠판 리필' 버튼으로 직접 리필)
@@ -274,6 +297,7 @@ export async function POST(request: NextRequest) {
           shotIndex: nextShotIndex,
           paidTickets,
           bonusPlays,
+          cid: lock.cid ?? null,
         }
       : {
           active: false,

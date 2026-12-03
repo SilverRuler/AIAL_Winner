@@ -38,6 +38,18 @@ import {
   isSubjectiveCorrect,
 } from '@/constants/quizzes';
 
+/** 기기 id (가챠 사이트의 멤버 잠금과 같은 키) — 리워드 신청 본인 기기 확인용 */
+function getAialClientId(): string {
+  if (typeof window === 'undefined') return '';
+  let id = localStorage.getItem('aial_client_id') || '';
+  if (!/^[\w-]{8,64}$/.test(id)) {
+    id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem('aial_client_id', id);
+  }
+  return id;
+}
+
+
 interface RewardModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -650,6 +662,7 @@ export const RewardModal: React.FC<RewardModalProps> = ({
           isGacha
             ? {
                 member: selectedMember,
+                cid: getAialClientId(),
                 requestedSol: parsedRequestedSol,
                 walletAddress: applyWallet.trim(),
                 memo: applyMemo.trim(),

@@ -4,8 +4,11 @@ import { MEMBERS } from '@/constants/members';
 import { GACHA_DEFAULT_REWARD_AMOUNT } from '@/constants/gacha';
 import {
   getAllMemberTicketBalances,
+  acquireMemberSolLock,
   getGachaMachineOps,
+  getGachaSeasonStartAt,
   grantGachaTickets,
+  releaseMemberSolLock,
   recordGachaLog,
 } from '@/lib/gachaServer';
 import { getClientIp, normalizeIp } from '@/lib/ip';
@@ -22,6 +25,21 @@ const SOL_PER_TICKET = 0.001;
  * - 신청 가능 가챠 리워드 잔고(누적 획득 SOL - 기신청 SOL - 기교환 SOL)가 0.001 SOL 이상일 때만 교환 허용
  */
 export async function POST(request: NextRequest) {
+  const peek = await request.clone().json().catch(() => ({}));
+  const lockMember = String(peek?.member || '').trim();
+  const lockDb = lockMember ? await getDatabase() : null;
+  const lockToken = lockDb ? await acquireMemberSolLock(lockDb, lockMember) : 'none';
+  if (!lockToken) {
+    return NextResponse.json({ success: false, message: '이미 처리 중인 요청이 있습니다. 잠시 후 다시 시도해주세요.' }, { status: 429 });
+  }
+  try {
+    return await exchangeSolImpl(request);
+  } finally {
+    if (lockDb && lockToken !== 'none') await releaseMemberSolLock(lockDb, lockMember, lockToken).catch(() => {});
+  }
+}
+
+async function exchangeSolImpl(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
     const member = (body?.member || '').trim();
@@ -62,13 +80,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const [memberWins, existingApps, existingSolExchanges] = await Promise.all([
-      db.collection('gacha_wins').find({ member }).toArray(),
+    const seasonStartAt = await getGachaSeasonStartAt(db); // 이전 시즌 미신청 SOL 은 소멸
+    const [memberWins, existingApps, existingSolExchanges, allSolExchangeCount] = await Promise.all([
+      db.collection('gacha_wins').find({ member, createdAt: { $gte: seasonStartAt } }).toArray(),
       db
         .collection('gacha_reward_applications')
-        .find({ member, status: { $ne: 'rejected' } })
+        .find({ member, status: { $ne: 'rejected' }, createdAt: { $gte: seasonStartAt } })
         .toArray(),
-      db.collection('gacha_sol_exchanges').find({ member }).toArray(),
+      db.collection('gacha_sol_exchanges').find({ member, createdAt: { $gte: seasonStartAt } }).toArray(),
+      db.collection('gacha_sol_exchanges').countDocuments({ member }),
     ]);
 
     const totalEarnedSol = roundSol(
@@ -120,7 +140,7 @@ export async function POST(request: NextRequest) {
     const clientIp = normalizeIp(rawIp) || rawIp || '';
 
     const availableSolAfter = Math.max(0, roundSol(availableSolBefore - solNeeded));
-    const exchangeLockId = `${member}_solex_${existingSolExchanges.length + 1}`;
+    const exchangeLockId = `${member}_solex_${allSolExchangeCount + 1}`;
 
     try {
       await db.collection('gacha_sol_exchanges').insertOne({

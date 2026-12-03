@@ -1,7 +1,8 @@
+import { claimMember, isValidClientId } from '@/lib/memberClaim';
 import { NextRequest, NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { getDatabase } from '@/lib/mongodb';
-import { getTelegramConfig, isAdminAuthorized, recordGachaLog } from '@/lib/gachaServer';
+import { getTelegramConfig, isAdminAuthorized, recordGachaLog, acquireMemberSolLock, getGachaSeasonStartAt, releaseMemberSolLock } from '@/lib/gachaServer';
 import { GACHA_DEFAULT_REWARD_AMOUNT } from '@/constants/gacha';
 import { getClientIp, normalizeIp } from '@/lib/ip';
 
@@ -151,6 +152,29 @@ export async function GET(request: NextRequest) {
  * UFO 가챠 리워드 신청 (유저가 원하는 SOL 수량을 직접 입력, 퀴즈 통과 후 제출, 접속 IP MongoDB 기록)
  */
 export async function POST(request: NextRequest) {
+  const peek = await request.clone().json().catch(() => ({}));
+  const lockMember = String(peek?.member || '').trim();
+  const isAdmin = isAdminAuthorized(request, peek);
+  // 본인 기기 확인: 다른 기기가 잡고 있는 멤버 이름으로는 신청 불가
+  if (lockMember && !isAdmin && (!isValidClientId(peek?.cid) || !claimMember(lockMember, peek.cid).ok)) {
+    return NextResponse.json(
+      { success: false, message: `${lockMember}님은 다른 기기에서 접속 중입니다. 본인 기기에서 신청해주세요. (새로고침 후 다시 시도)` },
+      { status: 409 }
+    );
+  }
+  const lockDb = lockMember ? await getDatabase() : null;
+  const lockToken = lockDb ? await acquireMemberSolLock(lockDb, lockMember) : 'none';
+  if (!lockToken) {
+    return NextResponse.json({ success: false, message: '이미 처리 중인 신청이 있습니다. 잠시 후 다시 시도해주세요.' }, { status: 429 });
+  }
+  try {
+    return await applyImpl(request, isAdmin);
+  } finally {
+    if (lockDb && lockToken !== 'none') await releaseMemberSolLock(lockDb, lockMember, lockToken).catch(() => {});
+  }
+}
+
+async function applyImpl(request: NextRequest, isAdmin: boolean) {
   try {
     const body = await request.json();
     const { member, requestedSol, requestedWins, walletAddress, memo, solvedQuizIds } = body || {};
@@ -202,9 +226,32 @@ export async function POST(request: NextRequest) {
     }
 
     // 1. 해당 멤버의 실제 UFO 가챠 누적 획득 SOL 집계 (gacha_wins)
+    const seasonStartAt = await getGachaSeasonStartAt(db); // 이전 시즌 미신청 SOL 은 소멸
+
+    // 등록 지갑 고정: 이전에 리워드를 신청한 지갑과 다르면 거절 (운영자는 예외)
+    if (!isAdmin) {
+      const [lastGachaApp, lastMealApp] = await Promise.all([
+        db.collection('gacha_reward_applications').find({ member: trimmedMember, walletAddress: { $type: 'string', $ne: '' } }).sort({ createdAt: -1 }).limit(1).next(),
+        db.collection('reward_applications').find({ member: trimmedMember, walletAddress: { $type: 'string', $ne: '' } }).sort({ createdAt: -1 }).limit(1).next(),
+      ]);
+      const registered = [lastGachaApp, lastMealApp]
+        .filter(Boolean)
+        .sort((x: any, y: any) => (Number(y.createdAt) || 0) - (Number(x.createdAt) || 0))[0] as any;
+      const regWallet = String(registered?.walletAddress || '').trim();
+      if (regWallet && regWallet !== trimmedWallet) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `${trimmedMember}님의 등록 지갑(${regWallet.slice(0, 4)}…${regWallet.slice(-4)})과 다른 주소입니다. 지갑 변경은 운영자에게 문의해주세요.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     const memberWins = await db
       .collection('gacha_wins')
-      .find({ member: trimmedMember })
+      .find({ member: trimmedMember, createdAt: { $gte: seasonStartAt } })
       .toArray();
     const actualWins = memberWins.length;
     const totalEarnedSol = roundSol(
@@ -219,11 +266,11 @@ export async function POST(request: NextRequest) {
     const [existingApps, existingSolExchanges] = await Promise.all([
       db
         .collection('gacha_reward_applications')
-        .find({ member: trimmedMember, status: { $ne: 'rejected' } })
+        .find({ member: trimmedMember, status: { $ne: 'rejected' }, createdAt: { $gte: seasonStartAt } })
         .toArray(),
       db
         .collection('gacha_sol_exchanges')
-        .find({ member: trimmedMember })
+        .find({ member: trimmedMember, createdAt: { $gte: seasonStartAt } })
         .toArray(),
     ]);
 

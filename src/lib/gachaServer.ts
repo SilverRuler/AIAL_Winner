@@ -858,8 +858,12 @@ export async function getAllMachineStates(db: Db): Promise<GachaMachineState[]> 
  * 클라이언트 노출용 머신 상태 정제 (박스별 내부 보상 정보 숨김)
  */
 export function sanitizeMachineForClient(machine: GachaMachineState): GachaMachineState {
+  // lock.cid(턴을 시작한 기기 id)는 비공개 — 남의 턴을 대신 끝내지 못하게
+  const lock = (machine as any).lock ? { ...(machine as any).lock } : (machine as any).lock;
+  if (lock) delete lock.cid;
   return {
     ...machine,
+    lock,
     items: machine.items.map((b) => sanitizeBoxForClient(b) as GachaBoxItem),
   };
 }
@@ -891,4 +895,31 @@ export function refillWonSlot(remainingItems: GachaBoxItem[], wonSlotIndex: numb
     newBox.position = [rx, ry + GACHA_PHYSICS.BOX_H + 0.25, rz];
   }
   return newBox;
+}
+
+
+/** 현재 가챠 시즌 시작 시각 (gacha_seasons.current.startAt, 없으면 0) — 이전 시즌 미신청 SOL 은 소멸 */
+export async function getGachaSeasonStartAt(db: Db): Promise<number> {
+  const doc = (await db.collection('gacha_seasons').findOne({ _id: 'current' as any })) as any;
+  return Number(doc?.startAt) || 0;
+}
+
+/** 멤버별 SOL 잔고 작업(리워드 신청·가챠권 교환) 직렬화 락. 이미 처리 중이면 null */
+export async function acquireMemberSolLock(db: Db, member: string): Promise<string | null> {
+  const now = Date.now();
+  const token = Math.random().toString(36).slice(2) + now.toString(36);
+  try {
+    const r = (await db.collection('gacha_member_locks').findOneAndUpdate(
+      { _id: `sol_${member}` as any, $or: [{ until: { $lt: now } }, { until: { $exists: false } }] },
+      { $set: { until: now + 15000, token } },
+      { upsert: true, returnDocument: 'after' }
+    )) as any;
+    return r?.token === token ? token : null;
+  } catch (e: any) {
+    if (e?.code === 11000) return null;
+    throw e;
+  }
+}
+export async function releaseMemberSolLock(db: Db, member: string, token: string) {
+  await db.collection('gacha_member_locks').deleteOne({ _id: `sol_${member}` as any, token });
 }

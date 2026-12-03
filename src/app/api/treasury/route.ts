@@ -1,3 +1,4 @@
+import { getGachaSeasonStartAt } from '@/lib/gachaServer';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { MEMBERS } from '@/constants/members';
@@ -258,6 +259,7 @@ export async function GET(request: NextRequest) {
     let gachaPendingSol = 0;
 
     if (db) {
+      const gachaSeasonStartAt = await getGachaSeasonStartAt(db); // 이전 시즌 미신청 SOL 은 소멸
       const [mealWinDocs, mealRewardApps, winExchanges, gachaWins, gachaApps, gachaSolExchanges] =
         await Promise.all([
           db.collection('meals').find({ isWinner: true }, { projection: { member: 1 } }).toArray(),
@@ -271,15 +273,15 @@ export async function GET(request: NextRequest) {
             .toArray(),
           db
             .collection('gacha_wins')
-            .find({}, { projection: { member: 1, rewardAmount: 1 } })
+            .find({ createdAt: { $gte: gachaSeasonStartAt } }, { projection: { member: 1, rewardAmount: 1 } })
             .toArray(),
           db
             .collection('gacha_reward_applications')
-            .find({ status: { $ne: 'rejected' } }, { projection: { member: 1, rewardAmount: 1, requestedWins: 1 } })
+            .find({ status: { $ne: 'rejected' }, createdAt: { $gte: gachaSeasonStartAt } }, { projection: { member: 1, rewardAmount: 1, requestedWins: 1 } })
             .toArray(),
           db
             .collection('gacha_sol_exchanges')
-            .find({}, { projection: { member: 1, solUsed: 1 } })
+            .find({ createdAt: { $gte: gachaSeasonStartAt } }, { projection: { member: 1, solUsed: 1 } })
             .toArray(),
         ]);
 

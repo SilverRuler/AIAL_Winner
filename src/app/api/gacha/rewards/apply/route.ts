@@ -226,7 +226,7 @@ async function applyImpl(request: NextRequest, isAdmin: boolean) {
     }
 
     // 1. 해당 멤버의 실제 UFO 가챠 누적 획득 SOL 집계 (gacha_wins)
-    const seasonStartAt = await getGachaSeasonStartAt(db); // 이전 시즌 미신청 SOL 은 소멸
+    const seasonStartAt = await getGachaSeasonStartAt(db); // 이전 시즌 SOL 은 시즌1 기록으로만 보관 (지급·교환 대상 아님)
 
     // 등록 지갑 고정: 이전에 리워드를 신청한 지갑과 다르면 거절 (운영자는 예외)
     if (!isAdmin) {

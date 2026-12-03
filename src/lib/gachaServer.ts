@@ -898,7 +898,7 @@ export function refillWonSlot(remainingItems: GachaBoxItem[], wonSlotIndex: numb
 }
 
 
-/** 현재 가챠 시즌 시작 시각 (gacha_seasons.current.startAt, 없으면 0) — 이전 시즌 미신청 SOL 은 소멸 */
+/** 현재 가챠 시즌 시작 시각 (gacha_seasons.current.startAt, 없으면 0) — 이전 시즌 SOL 은 시즌1 기록으로만 보관 (지급·교환 대상 아님) */
 export async function getGachaSeasonStartAt(db: Db): Promise<number> {
   const doc = (await db.collection('gacha_seasons').findOne({ _id: 'current' as any })) as any;
   return Number(doc?.startAt) || 0;

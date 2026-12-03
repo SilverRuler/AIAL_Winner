@@ -146,7 +146,7 @@ export async function GET(request: NextRequest) {
     }
 
     const roundSol = (v: number) => Math.round(v * 1e6) / 1e6;
-    // 가챠 시즌2 (2026-12-03): 이전 시즌 미신청 SOL 은 소멸 → 신청 가능 SOL 은 현재 시즌 당첨·신청·교환만 집계
+    // 가챠 시즌2 (2026-12-03): 이전 시즌 SOL 은 시즌1 기록으로만 보관(지급·교환 대상 아님) → 신청 가능 SOL 은 현재 시즌 당첨·신청·교환만 집계
     const solSeasonStartAt = Number(seasonDoc?.startAt) || 0;
     const inSolSeason = (d: any) => (Number(d?.createdAt) || 0) >= solSeasonStartAt;
     const usedWinsByMember: Record<string, number> = {};

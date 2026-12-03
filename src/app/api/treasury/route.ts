@@ -259,7 +259,7 @@ export async function GET(request: NextRequest) {
     let gachaPendingSol = 0;
 
     if (db) {
-      const gachaSeasonStartAt = await getGachaSeasonStartAt(db); // 이전 시즌 미신청 SOL 은 소멸
+      const gachaSeasonStartAt = await getGachaSeasonStartAt(db); // 이전 시즌 SOL 은 시즌1 기록으로만 보관 (지급·교환 대상 아님)
       const [mealWinDocs, mealRewardApps, winExchanges, gachaWins, gachaApps, gachaSolExchanges] =
         await Promise.all([
           db.collection('meals').find({ isWinner: true }, { projection: { member: 1 } }).toArray(),

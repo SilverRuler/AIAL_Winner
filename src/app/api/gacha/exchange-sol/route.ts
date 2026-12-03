@@ -80,7 +80,7 @@ async function exchangeSolImpl(request: NextRequest) {
       );
     }
 
-    const seasonStartAt = await getGachaSeasonStartAt(db); // 이전 시즌 미신청 SOL 은 소멸
+    const seasonStartAt = await getGachaSeasonStartAt(db); // 이전 시즌 SOL 은 시즌1 기록으로만 보관 (지급·교환 대상 아님)
     const [memberWins, existingApps, existingSolExchanges, allSolExchangeCount] = await Promise.all([
       db.collection('gacha_wins').find({ member, createdAt: { $gte: seasonStartAt } }).toArray(),
       db

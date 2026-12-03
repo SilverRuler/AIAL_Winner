@@ -13,7 +13,7 @@ import {
 import { getRarityLabel, getRarityMultiplier, rollMachineRarity } from '@/constants/gacha';
 import type { GachaRarity, GachaWinRecord } from '@/types/gacha';
 
-// 🪙 메달 푸셔 (#16) — Unity 물리 미니게임
+// 🪙 메달 푸셔 (미니게임) — Unity 물리 미니게임
 //  - 가챠권 1장 → 메달 MEDALS_PER_TICKET 개 (gacha_tickets.medals 에 영구 적립, 메달은 SOL/가챠권으로 환전 불가)
 //  - 메달을 떨어뜨려 왕복 밀판으로 밀어내고, 앞으로 떨어진 메달은 다시 내 메달로 돌아온다(옆 홈으로 빠지면 소멸)
 //  - 필드 위 상품 캡슐(포켓몬)을 앞으로 밀어 떨어뜨리면 SOL 당첨 (레어 황금 ×2 / 무지개 ×5)
@@ -321,7 +321,7 @@ export async function POST(request: NextRequest) {
           id: `gwin_${now}_${Math.random().toString(36).substring(2, 7)}`,
           member,
           boxId: `medal_${prize.id}`,
-          boxLabel: `${rarityLabel}${pname} 캡슐 · 메달 푸셔 (#16)`,
+          boxLabel: `${rarityLabel}${pname} 캡슐 · 메달 푸셔`,
           colorTheme: rarity === 'rainbow' ? 'purple' : rarity === 'gold' ? 'gold' : 'cyan',
           rewardType: 'SOL',
           rewardAmount,

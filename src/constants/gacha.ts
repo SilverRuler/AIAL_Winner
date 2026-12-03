@@ -44,12 +44,12 @@ export const GACHA_PHYSICS = {
   LOCK_TTL_MS: 25 * 1000,
 };
 
-export const GACHA_SLOT_X = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const;
-export const GACHA_TOTAL_SLOTS = 15;
+export const GACHA_SLOT_X = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const;
+export const GACHA_TOTAL_SLOTS = 17;
 export const GACHA_MACHINE_COUNT = GACHA_TOTAL_SLOTS;
-export const GACHA_ALL_SLOT_INDICES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] as const;
+export const GACHA_ALL_SLOT_INDICES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] as const;
 
-export type GachaMachineCategory = 'figure' | 'plush' | 'pusher' | 'capsule';
+export type GachaMachineCategory = 'figure' | 'plush' | 'pusher' | 'capsule' | 'special';
 
 export function getMachineDocId(machineIndex: number): string {
   const safeIdx = Math.max(0, Math.min(GACHA_MACHINE_COUNT - 1, Math.floor(machineIndex || 0)));
@@ -81,10 +81,27 @@ export const GACHA_SLOT_BOX_DIMS = [
   { w: 0.53, h: 0.44, d: 1.54, mass: 1.58 }, // #13 마키마(인형)
   { w: 0.33, h: 0.28, d: 0.33, mass: 0.42 }, // #14 포켓몬(밀판 · 소형 캡슐)
   { w: 0.34, h: 0.34, d: 0.34, mass: 0.30 }, // #15 캡슐토이(캡슐)
+  { w: 0.96, h: 0.44, d: 1.36, mass: 1.40 }, // #16 회전판 크레인 (대표값 · 실제 인형 규격은 자리별 스킨)
+  { w: 0.52, h: 0.40, d: 0.52, mass: 1.20 }, // #17 기믹 크레인 (대표값 · 실제 규격은 자리별 기믹)
 ] as const;
 
+/** #16 회전판 크레인: 인형 기계와 같은 4집게 + 천천히 도는 원판 위의 인형 5개 */
+export function isTurntableSlot(slotIndex: number): boolean {
+  return slotIndex === 15;
+}
+
+/** #17 기믹 크레인: 인형 기계와 같은 4집게 + 무거운/미끄러운/굴러가는/쌓인 기믹 상품 */
+export function isGimmickSlot(slotIndex: number): boolean {
+  return slotIndex === 16;
+}
+
+/** 신규 특수 기계(#16 회전판 · #17 기믹) — 로직은 인형 기계(isPlushSlot)와 동일, 탭만 따로 */
+export function isSpecialSlot(slotIndex: number): boolean {
+  return isTurntableSlot(slotIndex) || isGimmickSlot(slotIndex);
+}
+
 export function isPlushSlot(slotIndex: number): boolean {
-  return slotIndex === 1 || slotIndex === 4 || slotIndex === 7 || slotIndex === 10 || slotIndex === 12;
+  return slotIndex === 1 || slotIndex === 4 || slotIndex === 7 || slotIndex === 10 || slotIndex === 12 || isSpecialSlot(slotIndex);
 }
 
 export function isPusherSlot(slotIndex: number): boolean {
@@ -100,6 +117,7 @@ export function isFigureSlot(slotIndex: number): boolean {
 }
 
 export function getMachineCategory(slotIndex: number): GachaMachineCategory {
+  if (isSpecialSlot(slotIndex)) return 'special';
   if (isCapsuleSlot(slotIndex)) return 'capsule';
   if (isPusherSlot(slotIndex)) return 'pusher';
   if (isPlushSlot(slotIndex)) return 'plush';
@@ -112,6 +130,46 @@ export const PLUSH_FLOOR_Y = 0.00;
 export const PLUSH_CHUTE_WALL_HEIGHT = 1.55;
 export const PLUSH_CHUTE_HOME_X = -1.16;
 export const PLUSH_CHUTE_HOME_Z = 1.06;
+
+// #16 회전판 크레인: 원판 (Rapier 좌표 · 배출구(좌전방)를 피해 오른쪽 필드에 배치)
+export const TURNTABLE_CENTER_X = 0.56;
+export const TURNTABLE_CENTER_Z = -0.12;
+export const TURNTABLE_RADIUS = 1.18;
+export const TURNTABLE_TOP_Y = 0.05;
+export const TURNTABLE_SPEED = 0.42; // rad/s (약 15초에 1바퀴)
+/** 회전판 인형 스킨: 기존 인형 기계(#2 마린 · #5 타야마 · #8 미쿠 · #11 산드로네 · #13 마키마)를 자리별로 */
+export const TURNTABLE_SKIN_SLOTS = [1, 4, 7, 10, 12] as const;
+export const TURNTABLE_SKIN_NAMES = ['마린', '타야마', '미쿠', '산드로네', '마키마'] as const;
+
+export type GachaGimmick = 'heavy' | 'slippery' | 'ball' | 'tower';
+/** #17 기믹 상품 (자리 번호로 고정: 0 무거운 상자 · 1 미끄러운 상자 · 2 굴러가는 공 · 3,4 2단 탑) */
+export const GIMMICK_SEATS: ReadonlyArray<{ gimmick: GachaGimmick; name: string; w: number; h: number; d: number; x: number; z: number; layer: number; yaw: number }> = [
+  { gimmick: 'heavy', name: '무거운 강철 상자', w: 0.52, h: 0.40, d: 0.52, x: 0.24, z: -1.10, layer: 0, yaw: 0.5 },
+  { gimmick: 'slippery', name: '미끄러운 얼음 상자', w: 0.50, h: 0.36, d: 0.62, x: 1.20, z: -0.52, layer: 0, yaw: -0.7 },
+  { gimmick: 'ball', name: '굴러가는 공', w: 0.46, h: 0.46, d: 0.46, x: -1.10, z: -1.10, layer: 0, yaw: 0 },
+  { gimmick: 'tower', name: '탑 블록(아래)', w: 0.40, h: 0.30, d: 0.40, x: 0.62, z: 0.46, layer: 0, yaw: 0.2 },
+  { gimmick: 'tower', name: '탑 블록(위)', w: 0.40, h: 0.30, d: 0.40, x: 0.62, z: 0.46, layer: 1, yaw: 0.45 },
+];
+
+export function getTurntableSkinSlot(seatIndex: number): number {
+  const n = TURNTABLE_SKIN_SLOTS.length;
+  return TURNTABLE_SKIN_SLOTS[((Math.floor(seatIndex || 0) % n) + n) % n];
+}
+
+export function getGimmickSeat(seatIndex: number) {
+  const n = GIMMICK_SEATS.length;
+  return GIMMICK_SEATS[((Math.floor(seatIndex || 0) % n) + n) % n];
+}
+
+/** 상품 1개의 실제 규격 (회전판은 자리별 인형 스킨, 기믹은 자리별 기믹 규격) */
+export function getItemDimensions(slotIndex: number, seatIndex: number = 0): { w: number; h: number; d: number; mass: number } {
+  if (isTurntableSlot(slotIndex)) return getBoxDimensions(getTurntableSkinSlot(seatIndex));
+  if (isGimmickSlot(slotIndex)) {
+    const g = getGimmickSeat(seatIndex);
+    return { w: g.w, h: g.h, d: g.d, mass: getBoxDimensions(slotIndex).mass };
+  }
+  return getBoxDimensions(slotIndex);
+}
 
 // #14 포켓몬(밀판) 스테이지 상수
 export const PUSHER_DECK_COUNT = 8;
@@ -260,6 +318,40 @@ export function getPlushMoundPose(
   seatIndex: number = 0
 ): { position: [number, number, number]; quaternion: [number, number, number, number] } {
   const safeSlot = Math.max(0, Math.min(GACHA_TOTAL_SLOTS - 1, slotIndex));
+  if (isTurntableSlot(safeSlot)) {
+    // 원판 위 3개(120° 간격, 긴 쪽이 원둘레 방향) + 원판 밖 고정 바닥 2개(앞오른쪽 · 뒤왼쪽 구석)
+    const { h: th } = getItemDimensions(safeSlot, seatIndex);
+    const k = ((Math.floor(seatIndex || 0) % 5) + 5) % 5;
+    let px: number, pz: number, tYaw: number;
+    if (k < 3) {
+      const ang = 0.4 + (k * 2 * Math.PI) / 3;
+      px = TURNTABLE_CENTER_X + Math.cos(ang) * 0.6;
+      pz = TURNTABLE_CENTER_Z + Math.sin(ang) * 0.6;
+      tYaw = -ang;
+    } else {
+      px = k === 3 ? 1.32 : -1.15;
+      pz = k === 3 ? 1.3 : -1.25;
+      tYaw = 0;
+    }
+    const onDisc = k < 3;
+    return {
+      position: [
+        Number(px.toFixed(3)),
+        Number(((onDisc ? TURNTABLE_TOP_Y : PLUSH_FLOOR_Y) + (th * PLUSH_MOUND_SCALE) / 2 + 0.02).toFixed(3)),
+        Number(pz.toFixed(3)),
+      ],
+      quaternion: [0, Number(Math.sin(tYaw / 2).toFixed(4)), 0, Number(Math.cos(tYaw / 2).toFixed(4))],
+    };
+  }
+  if (isGimmickSlot(safeSlot)) {
+    // 기믹 상품은 실제 규격 그대로 (인형 축소 배율 없음)
+    const g = getGimmickSeat(seatIndex);
+    const gy = PLUSH_FLOOR_Y + g.h / 2 + 0.02 + g.layer * (g.h + 0.01);
+    return {
+      position: [g.x, Number(gy.toFixed(3)), g.z],
+      quaternion: [0, Number(Math.sin(g.yaw / 2).toFixed(4)), 0, Number(Math.cos(g.yaw / 2).toFixed(4))],
+    };
+  }
   const { h } = getBoxDimensions(safeSlot);
   const scaledH = h * PLUSH_MOUND_SCALE;
   const seat = PLUSH_MOUND_LAYOUT[seatIndex % PLUSH_MOUND_LAYOUT.length];
@@ -305,7 +397,7 @@ export function getSandboxRedBarHalfZ(machineIndex: number): number {
 
 export const GACHA_COLOR_THEMES: GachaColorTheme[] = [
   'purple', 'rose', 'cyan', 'gold', 'rose', 'rose',
-  'cyan', 'cyan', 'cyan', 'purple', 'gold', 'purple', 'rose', 'gold', 'rose',
+  'cyan', 'cyan', 'cyan', 'purple', 'gold', 'purple', 'rose', 'gold', 'rose', 'purple', 'gold',
 ];
 
 export const GACHA_DEFAULT_REWARD_AMOUNT = 0.01;
@@ -315,7 +407,7 @@ export const GACHA_DEFAULT_REWARD_AMOUNT = 0.01;
  */
 export const GACHA_SLOT_REWARD_AMOUNTS = [
   0.0015, 0.001, 0.0025, 0.001, 0.001, 0.002,
-  0.0025, 0.001, 0.002, 0.003, 0.001, 0.0015, 0.001, 0.001, 0.005,
+  0.0025, 0.001, 0.002, 0.003, 0.001, 0.0015, 0.001, 0.001, 0.005, 0.002, 0.002,
 ] as const;
 
 /**
@@ -407,6 +499,8 @@ export const GACHA_SLOT_LABELS = [
   '마키마 인형 #13',
   '포켓몬 밀판 #14',
   '캡슐토이 가챠 #15',
+  '회전판 크레인 #16',
+  '기믹 크레인 #17',
 ] as const;
 
 export const GACHA_SLOT_SHORT_LABELS = [
@@ -425,6 +519,8 @@ export const GACHA_SLOT_SHORT_LABELS = [
   '13.마키마(인형)',
   '14.포켓몬(밀판)',
   '15.캡슐토이(캡슐)',
+  '16.회전판(신규)',
+  '17.기믹(신규)',
 ] as const;
 
 export const GACHA_SLOT_DIFFICULTY_TEXT = [
@@ -443,6 +539,8 @@ export const GACHA_SLOT_DIFFICULTY_TEXT = [
   '난이도 7.5 (인형)',
   '난이도 6.5 (밀판)',
   '난이도 - (캡슐토이)',
+  '난이도 7 (회전판)',
+  '난이도 7.5 (기믹)',
 ] as const;
 
 export function getMachineLabel(machineIndex: number): string {
@@ -462,6 +560,10 @@ export function createBoxForSlot(
   const poke = isPusher ? getPokemonCapsuleInfo(seatIndex) : null;
   const charLabel = isPusher && poke
     ? `${poke.name} 캡슐 #14`
+    : isTurntableSlot(safeSlot)
+    ? `${TURNTABLE_SKIN_NAMES[TURNTABLE_SKIN_SLOTS.indexOf(getTurntableSkinSlot(seatIndex) as any)] || '랜덤'} 인형 · 회전판 #16`
+    : isGimmickSlot(safeSlot)
+    ? `${getGimmickSeat(seatIndex).name} · 기믹 #17`
     : GACHA_SLOT_LABELS[safeSlot] || `미스터리 피규어 #${safeSlot + 1}`;
   const pose = isPusher
     ? getPusherCapsulePose(seatIndex)

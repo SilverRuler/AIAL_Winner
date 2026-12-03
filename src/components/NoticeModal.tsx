@@ -1,14 +1,14 @@
 'use client';
 
 import React from 'react';
-import { X, Bell, Wallet, Gift, RotateCcw, Trophy } from 'lucide-react';
+import { X, Bell, Wallet, Gift, RotateCcw, Trophy, Sparkles } from 'lucide-react';
 
 interface NoticeModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-/** 2026-12-03: 기존 공지를 모두 정리하고 시즌 전환 공지만 남김 */
+/** 2026-12-03: 기존 공지를 모두 정리하고 시즌 전환 공지만 남김 · 12-04: 평가 기준 완화 공지 추가 */
 export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => {
   if (!isOpen) return null;
 
@@ -40,12 +40,36 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
         </div>
 
         {/* 본문 */}
-        <div className="p-5 text-xs sm:text-sm text-slate-200">
+        <div className="p-5 text-xs sm:text-sm text-slate-200 space-y-3">
+          {/* 261204: AI 평가 기준 완화 */}
+          <div className="bg-slate-950/80 rounded-xl border border-emerald-500/40 overflow-hidden">
+            <div className="px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-800/80">
+              <div className="flex items-center gap-2.5 min-w-0 overflow-x-auto no-scrollbar touch-pan-x">
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">📌 261204 공지</span>
+                <span className="text-xs sm:text-sm font-bold text-white whitespace-nowrap shrink-0 pr-1">AI 식사 평가 기준 완화 안내</span>
+              </div>
+              <span className="text-[11px] text-slate-400 shrink-0">2026-12-04</span>
+            </div>
+            <div className="p-4 space-y-2.5 leading-relaxed font-medium">
+              <p className="flex items-start gap-2">
+                <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <span>그동안 점수가 <strong className="text-white">88점 부근에서 잘 넘어가지 않던</strong> 문제가 있어 AI 평가 기준을 완화했습니다.</span>
+              </p>
+              <p className="flex items-start gap-2">
+                <Trophy className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <span>점수는 그대로 0점 ~ 100점이며, 충분하고 적절한 식사 사진이라면 <strong className="text-emerald-300">90점 이상</strong>도 받을 수 있습니다.</span>
+              </p>
+              <p className="flex items-start gap-2">
+                <Bell className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
+                <span>이미 매겨진 점수는 바뀌지 않고, 앞으로 등록되는 식사부터 적용됩니다.</span>
+              </p>
+            </div>
+          </div>
           <div className="bg-slate-950/80 rounded-xl border border-amber-500/40 overflow-hidden">
             <div className="px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-800/80">
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0 overflow-x-auto no-scrollbar touch-pan-x">
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">📌 261203 공지</span>
-                <span className="text-xs sm:text-sm font-bold text-white truncate">식사배틀 시즌1 종료 및 시즌2 전환 안내</span>
+                <span className="text-xs sm:text-sm font-bold text-white whitespace-nowrap shrink-0 pr-1">식사배틀 시즌1 종료 및 시즌2 전환 안내</span>
               </div>
               <span className="text-[11px] text-slate-400 shrink-0">2026-12-03</span>
             </div>

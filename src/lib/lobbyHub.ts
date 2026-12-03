@@ -53,9 +53,9 @@ export function cleanChatText(raw: unknown): string {
     .slice(0, 80);
 }
 
-export function addLobbyChat(member: string, text: string, now = Date.now()): LobbyChat | null {
+export function addLobbyChat(member: string, text: string, now = Date.now(), system = false): LobbyChat | null {
   const h = hub();
-  if (now - (h.gate.get(member) || 0) < CHAT_GAP_MS) return null;
+  if (!system && now - (h.gate.get(member) || 0) < CHAT_GAP_MS) return null;
   h.gate.set(member, now);
   const msg = { id: `lc_${now}_${Math.random().toString(36).slice(2, 7)}`, member, text, ts: now };
   h.chat.push(msg);

@@ -1,0 +1,208 @@
+/**
+ * 🏆 명예의 전당 · 업적(칭호) · 도감 (시즌2 · 시스템 2)
+ *  - GET ?member=X  → 도감(기계별 획득 수), 업적 해금 상태, 장착 칭호
+ *  - GET ?titles=1  → 전체 멤버의 장착 칭호 (로비 이름표·채팅 표시용, 30초 캐시)
+ *  - POST {action:'equip', member, cid, titleId|null} → 칭호 장착/해제 (해금한 것만)
+ *  업적은 화면 표시용 — 재화를 주지 않는다 (업적을 노린 무리한 플레이로 가챠권이 새는 것 방지)
+ */
+import { NextRequest } from 'next/server';
+import type { Db } from 'mongodb';
+import { getDatabase } from '@/lib/mongodb';
+import { GACHA_SLOT_LABELS, GACHA_TOTAL_SLOTS } from '@/constants/gacha';
+import { arcadeAuth, isMemberName, jsonNoStore } from '@/lib/arcade';
+
+export const dynamic = 'force-dynamic';
+
+const MEDAL_TYPES = [
+  { key: 'medal_see', name: '이상해씨' },
+  { key: 'medal_ggobu', name: '꼬부기' },
+  { key: 'medal_fire', name: '파이리' },
+];
+
+interface Stats {
+  mealWins: number;
+  mealCount: number;
+  secondPlaces: number;
+  doubleCatch: number;
+  rainbow: number;
+  gold: number;
+  medalCount: number;
+  collectionKinds: number;
+  attendStreak: number;
+  predictHits: number;
+  tradeWins: number;
+  byKey: Record<string, number>;
+}
+
+export const ACHIEVEMENTS: { id: string; label: string; desc: string; goal: (s: Stats) => [number, number] }[] = [
+  { id: 'meal_5', label: '미식가', desc: '식사배틀 우승 5회', goal: (s) => [s.mealWins, 5] },
+  { id: 'meal_10', label: '미식의 제왕', desc: '식사배틀 우승 10회', goal: (s) => [s.mealWins, 10] },
+  { id: 'meal_20', label: '전설의 미식가', desc: '식사배틀 우승 20회', goal: (s) => [s.mealWins, 20] },
+  { id: 'runner_up', label: '아슬아슬 전문', desc: '식사배틀 2등 5회', goal: (s) => [s.secondPlaces, 5] },
+  { id: 'regular', label: '꾸준한 식객', desc: '식사 30번 올리기', goal: (s) => [s.mealCount, 30] },
+  { id: 'attend', label: '개근상', desc: '7일 연속 출석', goal: (s) => [s.attendStreak, 7] },
+  { id: 'double', label: '더블 캐치', desc: '한 번에 상품 2개 이상 뽑기', goal: (s) => [s.doubleCatch, 1] },
+  { id: 'milpan', label: '밀판 개척자', desc: '#14 포켓몬 밀판 당첨 3회', goal: (s) => [s.byKey.m13 || 0, 3] },
+  { id: 'gold', label: '황금손', desc: '황금 등급 상품 당첨', goal: (s) => [s.gold, 1] },
+  { id: 'rainbow', label: '무지개 사냥꾼', desc: '무지개 등급 상품 당첨', goal: (s) => [s.rainbow, 1] },
+  { id: 'medal', label: '메달 장인', desc: '메달 푸셔 캡슐 10개', goal: (s) => [s.medalCount, 10] },
+  { id: 'collector', label: '수집가', desc: '도감 10칸 채우기', goal: (s) => [s.collectionKinds, 10] },
+  { id: 'prophet', label: '예언자', desc: '식사배틀 우승 예측 3번 적중', goal: (s) => [s.predictHits, 3] },
+  { id: 'investor', label: '투자의 신', desc: '모의투자 주간 1위', goal: (s) => [s.tradeWins, 1] },
+];
+
+/** gacha_wins 한 건 → 도감 칸 키 */
+function winKey(w: any): string | null {
+  const b = String(w.boxId || '');
+  const m = b.match(/^box_s(\d+)_/);
+  if (m) return `m${Number(m[1])}`;
+  if (b.startsWith('capsule_')) return 'm14';
+  if (b.startsWith('slot_')) return 'slot777';
+  if (b.startsWith('medal_')) {
+    const t = MEDAL_TYPES.find((x) => String(w.boxLabel || '').includes(x.name));
+    return t ? t.key : 'medal_see';
+  }
+  return null;
+}
+
+async function computeStats(db: Db, member: string) {
+  const [wins, myMeals, attend, hits, tradeWins] = await Promise.all([
+    db.collection('gacha_wins').find({ member }, { projection: { boxId: 1, boxLabel: 1, rarity: 1, createdAt: 1 } }).toArray(),
+    db.collection('meals').find({ member }, { projection: { date: 1, slot: 1, isWinner: 1 } }).toArray(),
+    db.collection('gacha_attendance').find({ member }, { projection: { date: 1 } }).toArray(),
+    db.collection('prediction_bets').countDocuments({ member, hit: true }),
+    db.collection('mock_seasons').countDocuments({ 'ranking.0.member': member }),
+  ]);
+  // 2등: 내가 올린 끼니들만 점수 순으로 확인
+  const slots = [...new Set(myMeals.map((m: any) => `${m.date}|${m.slot}`))];
+  let secondPlaces = 0;
+  if (slots.length) {
+    const others = await db
+      .collection('meals')
+      .find({ $or: slots.map((k) => ({ date: k.split('|')[0], slot: k.split('|')[1] })) }, { projection: { date: 1, slot: 1, member: 1, score: 1 } })
+      .toArray();
+    const groups = new Map<string, any[]>();
+    for (const o of others as any[]) {
+      if (typeof o.score !== 'number') continue;
+      const k = `${o.date}|${o.slot}`;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k)!.push(o);
+    }
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      g.sort((a, b) => b.score - a.score);
+      if (g[1].member === member) secondPlaces++;
+    }
+  }
+  const byKey: Record<string, number> = {};
+  const firstAt: Record<string, number> = {};
+  const rarityBy: Record<string, { gold: number; rainbow: number }> = {};
+  let gold = 0, rainbow = 0, medalCount = 0;
+  for (const w of wins as any[]) {
+    const k = winKey(w);
+    if (w.rarity === 'gold') gold++;
+    if (w.rarity === 'rainbow') rainbow++;
+    if (String(w.boxId || '').startsWith('medal_')) medalCount++;
+    if (!k) continue;
+    byKey[k] = (byKey[k] || 0) + 1;
+    if (!firstAt[k] || w.createdAt < firstAt[k]) firstAt[k] = w.createdAt;
+    rarityBy[k] = rarityBy[k] || { gold: 0, rainbow: 0 };
+    if (w.rarity === 'gold') rarityBy[k].gold++;
+    if (w.rarity === 'rainbow') rarityBy[k].rainbow++;
+  }
+  // 더블 캐치: 같은 기계에서 2초 안에 2개 이상 (한 번 집기에서 여러 개)
+  let doubleCatch = 0;
+  const sorted = (wins as any[]).filter((w) => /^box_s\d+_/.test(String(w.boxId || ''))).sort((a, b) => a.createdAt - b.createdAt);
+  for (let i = 1, counted = -1; i < sorted.length; i++) {
+    const a = sorted[i - 1], b = sorted[i];
+    if (winKey(a) === winKey(b) && b.createdAt - a.createdAt < 2000) {
+      if (counted !== i - 1) doubleCatch++;
+      counted = i;
+    }
+  }
+  // 최장 연속 출석
+  const days = [...new Set(attend.map((a: any) => String(a.date)))].sort();
+  let attendStreak = 0, run = 0, prev = 0;
+  for (const d of days) {
+    const t = Date.parse(`${d}T00:00:00Z`);
+    run = prev && t - prev === 86_400_000 ? run + 1 : 1;
+    prev = t;
+    attendStreak = Math.max(attendStreak, run);
+  }
+  const stats: Stats = {
+    mealWins: myMeals.filter((m: any) => m.isWinner).length,
+    mealCount: myMeals.length,
+    secondPlaces,
+    doubleCatch,
+    rainbow,
+    gold,
+    medalCount,
+    collectionKinds: Object.keys(byKey).length,
+    attendStreak,
+    predictHits: hits,
+    tradeWins,
+    byKey,
+  };
+  return { stats, firstAt, rarityBy };
+}
+
+const g = globalThis as unknown as { __aialTitleCache?: { at: number; titles: Record<string, string> } };
+
+export async function GET(request: NextRequest) {
+  const db = await getDatabase();
+  if (!db) return jsonNoStore({ success: false, message: 'DB 연결 실패' }, 500);
+  const sp = new URL(request.url).searchParams;
+  if (sp.get('titles')) {
+    if (!g.__aialTitleCache || Date.now() - g.__aialTitleCache.at > 30_000) {
+      const docs = await db.collection('member_profiles').find({ equippedTitleId: { $ne: null } }).toArray();
+      const titles: Record<string, string> = {};
+      for (const d of docs as any[]) {
+        const a = ACHIEVEMENTS.find((x) => x.id === d.equippedTitleId);
+        if (a) titles[String(d._id)] = a.label;
+      }
+      g.__aialTitleCache = { at: Date.now(), titles };
+    }
+    return jsonNoStore({ success: true, titles: g.__aialTitleCache.titles });
+  }
+  const member = sp.get('member') || '';
+  if (!isMemberName(member)) return jsonNoStore({ success: false, message: '멤버를 선택하세요.' }, 400);
+  const [{ stats, firstAt, rarityBy }, prof] = await Promise.all([
+    computeStats(db, member),
+    db.collection('member_profiles').findOne({ _id: member as any }),
+  ]);
+  const collection = [
+    ...Array.from({ length: GACHA_TOTAL_SLOTS }, (_, i) => ({ key: `m${i}`, label: String(GACHA_SLOT_LABELS[i] || `#${i + 1}`) })),
+    { key: 'slot777', label: '777 슬롯머신 잭팟' },
+    ...MEDAL_TYPES.map((t) => ({ key: t.key, label: `${t.name} 캡슐 · 메달 푸셔` })),
+  ].map((c) => ({ ...c, count: stats.byKey[c.key] || 0, firstAt: firstAt[c.key] || null, gold: rarityBy[c.key]?.gold || 0, rainbow: rarityBy[c.key]?.rainbow || 0 }));
+  const achievements = ACHIEVEMENTS.map((a) => {
+    const [cur, goal] = a.goal(stats);
+    return { id: a.id, label: a.label, desc: a.desc, progress: Math.min(cur, goal), goal, unlocked: cur >= goal };
+  });
+  const { byKey: _omit, ...publicStats } = stats;
+  return jsonNoStore({ success: true, member, collection, achievements, equippedTitleId: (prof as any)?.equippedTitleId || null, stats: publicStats });
+}
+
+export async function POST(request: NextRequest) {
+  const body = await request.json().catch(() => ({}));
+  const auth = arcadeAuth(request, body);
+  if (!auth.ok) return auth.res;
+  const db = await getDatabase();
+  if (!db) return jsonNoStore({ success: false, message: 'DB 연결 실패' }, 500);
+  if (body?.action !== 'equip') return jsonNoStore({ success: false }, 400);
+  const titleId = body.titleId ? String(body.titleId) : null;
+  if (titleId) {
+    const a = ACHIEVEMENTS.find((x) => x.id === titleId);
+    if (!a) return jsonNoStore({ success: false, message: '없는 칭호예요.' }, 400);
+    const { stats } = await computeStats(db, auth.member);
+    const [cur, goal] = a.goal(stats);
+    if (cur < goal) return jsonNoStore({ success: false, message: '아직 해금하지 않은 칭호예요.' }, 403);
+  }
+  await db.collection('member_profiles').updateOne(
+    { _id: auth.member as any },
+    { $set: { member: auth.member, equippedTitleId: titleId, updatedAt: Date.now() } },
+    { upsert: true }
+  );
+  g.__aialTitleCache = undefined;
+  return jsonNoStore({ success: true, equippedTitleId: titleId });
+}

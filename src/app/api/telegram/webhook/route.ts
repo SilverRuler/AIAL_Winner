@@ -152,7 +152,7 @@ export async function POST(request: NextRequest) {
     const groupOpsAction = groupOpsMatch ? (groupOpsMatch[2] as '중단' | '재개') : null;
 
     // 1-4) 미니게임(777/짱켄맨/파친코/룰렛) 개별 운영 중단/재개 명령: "777 중단", "짱켄맨 재개" 등
-    const minigameOpsMatch = normalized.match(/^(777|짱켄맨|파친코|룰렛|메달푸셔|메달)(?:운영)?(중단|재개)$/);
+    const minigameOpsMatch = normalized.match(/^(777|짱켄맨|파친코|데일리룰렛|룰렛|메달푸셔|메달|사다리|예측|모의투자)(?:운영)?(중단|재개)$/);
     const minigameOpsKey: GachaMinigameKey | null = minigameOpsMatch
       ? minigameOpsMatch[1] === '777'
         ? 'slot'
@@ -162,6 +162,14 @@ export async function POST(request: NextRequest) {
         ? 'pachinko'
         : minigameOpsMatch[1] === '룰렛'
         ? 'roulette'
+        : minigameOpsMatch[1] === '데일리룰렛'
+        ? 'daily_roulette'
+        : minigameOpsMatch[1] === '사다리'
+        ? 'ladder'
+        : minigameOpsMatch[1] === '예측'
+        ? 'predict'
+        : minigameOpsMatch[1] === '모의투자'
+        ? 'trade'
         : 'medal'
       : null;
     const minigameOpsAction = minigameOpsMatch ? (minigameOpsMatch[2] as '중단' | '재개') : null;
@@ -218,7 +226,8 @@ export async function POST(request: NextRequest) {
           `• <code>짱켄맨 운영 중단</code> / <code>재개</code> — 짱켄맨 개별 중단/재개\n` +
           `• <code>파친코 운영 중단</code> / <code>재개</code> — 파친코 개별 중단/재개\n` +
           `• <code>메달푸셔 운영 중단</code> / <code>재개</code> — 메달 푸셔 개별 중단/재개\n` +
-          `• <code>룰렛 운영 중단</code> / <code>재개</code> — 룰렛 개별 중단/재개\n\n` +
+          `• <code>룰렛 운영 중단</code> / <code>재개</code> — 룰렛 개별 중단/재개\n` +
+          `• <code>데일리룰렛 / 사다리 / 예측 / 모의투자 운영 중단</code> / <code>재개</code> — 로비 신규 시스템 개별 중단/재개\n\n` +
           `<b>[3] 티켓 지급 / 차감</b>\n` +
           `• <code>전체 유저 1티켓 지급</code> — 12명 전원에게 가챠권 +N장 일괄 지급\n` +
           `• <code>재쫄 유저 10티켓 지급</code> — 특정 멤버에게 가챠권 +N장 지급 (<code>차감</code>도 지원)\n\n` +

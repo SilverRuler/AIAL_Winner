@@ -1903,6 +1903,7 @@ export default function Home() {
       <OperatorBalanceModal
         isOpen={isOperatorBalanceOpen}
         onClose={() => setIsOperatorBalanceOpen(false)}
+        isAdmin={isAdmin}
       />
 
       <AdminLoginModal

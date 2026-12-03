@@ -17,6 +17,8 @@ import {
 interface OperatorBalanceModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** 관리자 로그인 시에만 예상 남은 잔고(미신청 리워드 차감)를 보여준다 */
+  isAdmin?: boolean;
 }
 
 interface RewardLiabilitySummary {
@@ -57,7 +59,7 @@ function formatKstTime(ts?: number | null): string {
   return `${yyyy}-${mm}-${dd} ${hh}:${mi} KST`;
 }
 
-export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOpen, onClose }) => {
+export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOpen, onClose, isAdmin = false }) => {
   const [data, setData] = useState<TreasuryData | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
@@ -70,7 +72,16 @@ export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOp
       const url = force
         ? `/api/treasury?force=1&_t=${Date.now()}`
         : `/api/treasury?_t=${Date.now()}`;
-      const resp = await fetch(url, { cache: 'no-store' });
+      const headers: Record<string, string> = {};
+      if (isAdmin && typeof window !== 'undefined') {
+        const id = sessionStorage.getItem('aial_admin_id') || localStorage.getItem('aial_admin_id') || '';
+        const pw = sessionStorage.getItem('aial_admin_pw') || localStorage.getItem('aial_admin_pw') || '';
+        if (id && pw) {
+          headers['x-admin-id'] = id;
+          headers['x-admin-pw'] = pw;
+        }
+      }
+      const resp = await fetch(url, { cache: 'no-store', headers });
       const json = await resp.json();
       if (resp.ok && json.success) {
         setData(json);
@@ -82,7 +93,7 @@ export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOp
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     if (isOpen) {
@@ -253,7 +264,7 @@ export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOp
               </div>
 
               {/* 2. 신청 가능 전체 리워드 차감 후 운영자 예상 남은 잔고 */}
-              {data?.rewardLiability && (
+              {isAdmin && data?.rewardLiability && (
                 <div className="p-4 rounded-2xl bg-gradient-to-br from-cyan-500/12 via-slate-950 to-slate-950 border border-cyan-500/35 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-black text-cyan-300 flex items-center gap-1.5">

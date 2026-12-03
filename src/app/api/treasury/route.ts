@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { MEMBERS } from '@/constants/members';
+import { isAdminAuthorized } from '@/lib/gachaServer';
 
 export const dynamic = 'force-dynamic';
 
@@ -371,7 +372,8 @@ export async function GET(request: NextRequest) {
       price001SolKrw,
       priceSource,
       priceUpdatedAt,
-      rewardLiability: {
+      // 예상 남은 잔고(미신청 리워드 차감)는 관리자 로그인 상태에서만 내려준다
+      rewardLiability: !isAdminAuthorized(request) ? undefined : {
         mealAvailableWinsTotal,
         mealClaimable5WinsTotal,
         mealSolPerWin: MEAL_SOL_PER_WIN,

@@ -147,6 +147,22 @@ export const Header: React.FC<HeaderProps> = ({
                       <span className="hidden sm:inline">출석보상</span>
                     </button>
 
+                    {/* 공지사항 버튼 (2026-12-03: 아래 줄에서 윗줄 출석 오른쪽으로 이동) */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenNotice();
+                      }}
+                      className="relative inline-flex items-center space-x-1 px-1.5 sm:px-2 py-0.5 rounded-lg bg-blue-500/20 text-blue-200 hover:bg-blue-500/30 border border-blue-400/50 text-[10px] sm:text-xs font-black transition-all cursor-pointer shrink-0 shadow-sm shadow-blue-900/30"
+                      title="AIAL Winner 공지사항"
+                    >
+                      <Bell className="w-3 h-3 text-blue-300" />
+                      <span className="sm:hidden">공지</span>
+                      <span className="hidden sm:inline">공지사항</span>
+                      <span className="w-1.5 h-1.5 rounded-full bg-blue-400 absolute -top-0.5 -right-0.5 animate-pulse" />
+                    </button>
+
                     {/* 동접 현황 버튼 (관리자 여부와 무관하게 누구나 사용 가능) */}
                     {onOpenPresence && (
                       <button
@@ -241,22 +257,11 @@ export const Header: React.FC<HeaderProps> = ({
               onWheel={handleWheelScroll}
               className="flex items-center justify-start gap-1 sm:gap-2 overflow-x-auto no-scrollbar py-1 w-full min-w-0 max-w-full touch-pan-x"
             >
-            {/* 1) 공지사항 (first:ml-auto로 여유 폭이 있을 땐 우측 정렬, 넘칠 땐 좌측 끝까지 스크롤 가능) */}
-            <button
-              onClick={onOpenNotice}
-              className="ml-auto inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-900 border border-blue-500/30 text-blue-300 hover:text-white hover:bg-blue-500/10 hover:border-blue-500/60 transition-all text-[11px] sm:text-sm font-semibold shrink-0 cursor-pointer relative"
-              title="AIAL Winner 공지사항"
-            >
-              <Bell className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-400" />
-              <span className="sm:hidden">공지</span>
-              <span className="hidden sm:inline">공지사항</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-blue-400 absolute top-1.5 right-1.5 animate-pulse" />
-            </button>
 
             {/* 2) 안내 (사용 방법) */}
             <button
               onClick={onOpenHowTo}
-              className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 hover:border-slate-600 transition-all text-[11px] sm:text-sm font-semibold shrink-0 cursor-pointer"
+              className="ml-auto inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 hover:border-slate-600 transition-all text-[11px] sm:text-sm font-semibold shrink-0 cursor-pointer"
               title="AIAL Winner 이용 방법 및 가이드"
             >
               <HelpCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-orange-400" />

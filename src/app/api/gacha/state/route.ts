@@ -14,6 +14,7 @@ import {
 } from '@/lib/gachaServer';
 import { PACHINKO_DAILY_LAUNCH_LIMIT } from '@/app/api/gacha/pachinko/route';
 import { resolveReservations } from '@/lib/gachaReservation';
+import { getGachaSharedRaw } from '@/lib/gachaStateCache';
 import {
   buildGachaPageLabel,
   getActivePresenceCount,
@@ -24,6 +25,9 @@ import {
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
+  const t0 = Date.now();
+  const tm: Record<string, number> = {};
+  const timed = <T,>(k: string, p: Promise<T>) => p.then((v) => ((tm[k] = Date.now() - t0), v));
   try {
     const db = await getDatabase();
     if (!db) {
@@ -42,50 +46,20 @@ export async function GET(request: NextRequest) {
     const logFilter =
       qMachineIdx !== undefined ? { 'meta.machineIndex': qMachineIdx } : {};
 
+    // 무거운 공용 데이터(전체 당첨·신청·교환·식사배틀 승점·미니게임 당첨·전체 로그)는 3초 공유 캐시 (src/lib/gachaStateCache.ts)
     const [
       machines,
       ticketsByMember,
-      allWinsRaw,
-      validAppsRaw,
-      solExchangesRaw,
-      mealWinDocs,
-      mealRewardApps,
-      winExchanges,
+      shared,
       machineOps,
       recentLogsRaw,
       totalLogCount,
-      allRecentLogsRaw,
-      allTotalLogCount,
       pachinkoLock,
     ] = await Promise.all([
-      getAllMachineStates(db),
-      getAllMemberTicketBalances(db),
-      db
-        .collection('gacha_wins')
-        .find({})
-        .sort({ createdAt: -1 })
-        .toArray(),
-      db
-        .collection('gacha_reward_applications')
-        .find({ status: { $ne: 'rejected' } })
-        .toArray(),
-      db
-        .collection('gacha_sol_exchanges')
-        .find({}, { projection: { member: 1, solUsed: 1 } })
-        .toArray(),
-      db
-        .collection('meals')
-        .find({ isWinner: true }, { projection: { member: 1 } })
-        .toArray(),
-      db
-        .collection('reward_applications')
-        .find({ status: { $ne: 'rejected' } }, { projection: { member: 1, requestedWins: 1 } })
-        .toArray(),
-      db
-        .collection('gacha_win_exchanges')
-        .find({}, { projection: { member: 1, winsUsed: 1 } })
-        .toArray(),
-      getGachaMachineOps(db),
+      timed('machines', getAllMachineStates(db)),
+      timed('tickets', getAllMemberTicketBalances(db)),
+      timed('shared', getGachaSharedRaw(db)),
+      timed('ops', getGachaMachineOps(db)),
       db
         .collection('gacha_logs')
         .find(
@@ -104,28 +78,22 @@ export async function GET(request: NextRequest) {
         .sort({ createdAt: -1, _id: -1 })
         .limit(10)
         .toArray(),
-      db.collection('gacha_logs').countDocuments(logFilter),
-      db
-        .collection('gacha_logs')
-        .find(
-          {},
-          {
-            projection: {
-              id: 1,
-              type: 1,
-              member: 1,
-              message: 1,
-              createdAt: 1,
-              'meta.machineIndex': 1,
-            },
-          }
-        )
-        .sort({ createdAt: -1, _id: -1 })
-        .limit(10)
-        .toArray(),
-      db.collection('gacha_logs').countDocuments({}),
-      getPachinkoLock(db),
+      qMachineIdx !== undefined ? db.collection('gacha_logs').countDocuments(logFilter) : Promise.resolve(-1),
+      timed('plock', getPachinkoLock(db)),
     ]);
+    const tQueries = Date.now();
+    const {
+      allWinsRaw,
+      validAppsRaw,
+      solExchangesRaw,
+      mealWinDocs,
+      mealRewardApps,
+      winExchanges,
+      minigameWinLogs,
+      allRecentLogsRaw,
+      allTotalLogCount: allTotalLogCountShared,
+    } = shared;
+    const allTotalLogCount = allTotalLogCountShared;
 
     const now = Date.now();
     // 파친코 하루 발사(이용) 한도 — 새로고침/다른 게임판 이동 후 재진입 시에도 클라이언트가
@@ -277,22 +245,7 @@ export async function GET(request: NextRequest) {
     // SOL 이 아닌 보상(가챠권·쇠구슬)으로 끝나는 미니게임 당첨도 "UFO 가챠 당첨 현황"에 함께 보여주기 위한 피드.
     // gacha_wins 에 넣으면 SOL 리워드 집계가 틀어지므로 로그(gacha_logs)에서 당첨 건만 골라 별도로 내려준다.
     // (캡슐토이·777 은 SOL 보상이라 이미 gacha_wins → recentWins 에 포함됨)
-    const minigameWinLogs = (await db
-      .collection('gacha_logs')
-      .find(
-        {
-          $or: [
-            { type: 'janken', 'meta.outcome': 'win' },
-            { type: 'pachinko', 'meta.won': true },
-            { type: 'roulette', 'meta.actualDelta': { $gt: 0 } },
-          ],
-        },
-        { projection: { id: 1, type: 1, member: 1, meta: 1, createdAt: 1 } }
-      )
-      .sort({ createdAt: -1 })
-      .limit(300)
-      .toArray()) as any[];
-    const minigameWins = minigameWinLogs.map((doc) => {
+    const minigameWins = (minigameWinLogs as any[]).map((doc) => {
       const m = doc.meta || {};
       let boxLabel = '';
       let rewardText = '';
@@ -320,6 +273,7 @@ export async function GET(request: NextRequest) {
       .map(formatWin);
 
     // 다음 순번 예약 대기열 진행 (락 해제 시 예약자에게 시작권 부여) + 요청자 접속 흔적 갱신
+    const tBeforeResv = Date.now();
     const reservations = await resolveReservations(db, machines as any, {
       now,
       touchMember: qMember && MEMBERS.some((m) => m.name === qMember) ? qMember : undefined,
@@ -330,6 +284,7 @@ export async function GET(request: NextRequest) {
       return {} as Record<number, unknown>;
     });
 
+    const tResv = Date.now() - tBeforeResv;
     const isAdminReq = isAdminAuthorized(request);
     const suspendedSet = new Set(machineOps.suspendedMachines || []);
     const sanitizedMachines = machines.map((m) => {
@@ -376,6 +331,7 @@ export async function GET(request: NextRequest) {
         typeof doc.meta?.machineIndex === 'number' ? doc.meta.machineIndex : undefined,
     });
     const recentLogs = (recentLogsRaw as any[]).map(formatLogDoc);
+    const totalLogCountOut = totalLogCount >= 0 ? totalLogCount : allTotalLogCount;
     const allRecentLogs = (allRecentLogsRaw as any[]).map(formatLogDoc);
 
     return NextResponse.json(
@@ -399,7 +355,7 @@ export async function GET(request: NextRequest) {
         minigameWins,
         recentLogs,
         recentLogsMachineIndex: qMachineIdx ?? null,
-        totalLogCount,
+        totalLogCount: totalLogCountOut,
         allRecentLogs,
         allTotalLogCount,
         gachaWinStats,
@@ -410,6 +366,13 @@ export async function GET(request: NextRequest) {
       {
         headers: {
           'Cache-Control': 'private, no-cache, no-store, must-revalidate',
+          // 느려질 때 원인 확인용 (브라우저 개발자도구 Network → Timing 에 표시)
+          'Server-Timing': [
+            ...Object.entries(tm).map(([k, v]) => `${k};dur=${v}`),
+            `queries;dur=${tQueries - t0}`,
+            `resv;dur=${tResv}`,
+            `total;dur=${Date.now() - t0}`,
+          ].join(', '),
         },
       }
     );

@@ -5,8 +5,9 @@ const options = {
   serverSelectionTimeoutMS: 5000,
   connectTimeoutMS: 10000,
   maxPoolSize: 10,
-  minPoolSize: 0,
-  maxIdleTimeMS: 60000,
+  // 12-03: 연결을 몇 개 미리 열어 둔다 (0 이면 유휴 연결이 닫혀 매번 Atlas TLS 연결부터 다시 맺느라 작은 조회도 100~200ms)
+  minPoolSize: 3,
+  maxIdleTimeMS: 300000,
 };
 
 let client: MongoClient | null = null;

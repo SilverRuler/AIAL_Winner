@@ -1,3 +1,4 @@
+import { invalidateGachaStateCache } from '@/lib/gachaStateCache';
 import { NextRequest } from 'next/server';
 import { Db } from 'mongodb';
 import {
@@ -75,6 +76,7 @@ export async function recordGachaLog(db: Db, entry: GachaLogInput): Promise<void
       kstTime,
       createdAt: now,
     });
+    invalidateGachaStateCache(); // 상태 API 공용 캐시 → 다음 폴링에 바로 반영
   } catch (err) {
     console.warn('Failed to record gacha_logs entry:', err);
   }
@@ -645,12 +647,17 @@ export function getNextScheduledResetInfo(nowMs: number): {
  * 개별 UFO 크레인 머신(machineIndex: 0..5, 1판 1상품) 상태 조회
  * (미생성 시 초기화, 만료된 락 자동 해제, 10:30/14:00/23:00 정기 자동 재정렬+리필)
  */
-export async function getOrInitMachineState(db: Db, rawMachineIndex = 0): Promise<GachaMachineState> {
+export async function getOrInitMachineState(
+  db: Db,
+  rawMachineIndex = 0,
+  /** getAllMachineStates 가 한 번에 읽어 둔 문서 (undefined = 여기서 직접 조회, null = 문서 없음) */
+  prefetched?: any | null
+): Promise<GachaMachineState> {
   const machineIndex = normalizeMachineIndex(rawMachineIndex, 0);
   const docId = getMachineDocId(machineIndex);
   const machineLabel = getMachineLabel(machineIndex);
   const col = db.collection('gacha_machine');
-  const existing = (await col.findOne({ _id: docId as any })) as any;
+  const existing = (prefetched !== undefined ? prefetched : await col.findOne({ _id: docId as any })) as any;
   const now = Date.now();
   const latestCp = getLatestScheduledCheckpoint(now);
 
@@ -830,7 +837,13 @@ export async function getOrInitMachineState(db: Db, rawMachineIndex = 0): Promis
  * 전체 6개 개별 UFO 가챠판 상태 일괄 조회 (0..5)
  */
 export async function getAllMachineStates(db: Db): Promise<GachaMachineState[]> {
-  return Promise.all(GACHA_ALL_SLOT_INDICES.map((idx) => getOrInitMachineState(db, idx)));
+  // 12-03: 기계마다 findOne(17번) → 한 번에 조회 후 기계별 처리(락 만료·정기 리필)는 그대로
+  const ids = GACHA_ALL_SLOT_INDICES.map((idx) => getMachineDocId(normalizeMachineIndex(idx, 0)));
+  const docs = (await db.collection('gacha_machine').find({ _id: { $in: ids as any[] } }).toArray()) as any[];
+  const byId = new Map(docs.map((d) => [String(d._id), d]));
+  return Promise.all(
+    GACHA_ALL_SLOT_INDICES.map((idx) => getOrInitMachineState(db, idx, byId.get(getMachineDocId(normalizeMachineIndex(idx, 0))) ?? null))
+  );
 }
 
 /**

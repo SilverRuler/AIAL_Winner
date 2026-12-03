@@ -19,6 +19,8 @@ export interface GachaSharedRaw {
   minigameWinLogs: any[];
   allRecentLogsRaw: any[];
   allTotalLogCount: number;
+  /** 가챠 시즌 정보 { season, startAt, baselinePlayed } (gacha_seasons.current) */
+  seasonDoc: any;
 }
 
 const g = globalThis as unknown as {
@@ -48,6 +50,7 @@ async function loadShared(db: Db): Promise<GachaSharedRaw> {
     minigameWinLogs,
     allRecentLogsRaw,
     allTotalLogCount,
+    seasonDoc,
   ] = await Promise.all([
     db.collection('gacha_wins').find({}).sort({ createdAt: -1 }).toArray(),
     db.collection('gacha_reward_applications').find({ status: { $ne: 'rejected' } }).toArray(),
@@ -72,8 +75,9 @@ async function loadShared(db: Db): Promise<GachaSharedRaw> {
       .toArray(),
     db.collection('gacha_logs').find({}, { projection: logProjection }).sort({ createdAt: -1, _id: -1 }).limit(10).toArray(),
     db.collection('gacha_logs').estimatedDocumentCount(),
+    db.collection('gacha_seasons').findOne({ _id: 'current' as any }),
   ]);
-  return { allWinsRaw, validAppsRaw, solExchangesRaw, mealWinDocs, mealRewardApps, winExchanges, minigameWinLogs, allRecentLogsRaw, allTotalLogCount };
+  return { allWinsRaw, validAppsRaw, solExchangesRaw, mealWinDocs, mealRewardApps, winExchanges, minigameWinLogs, allRecentLogsRaw, allTotalLogCount, seasonDoc: seasonDoc as any };
 }
 
 export async function getGachaSharedRaw(db: Db, now = Date.now()): Promise<GachaSharedRaw> {

@@ -6,7 +6,7 @@ import { GACHA_DEFAULT_REWARD_AMOUNT } from '@/constants/gacha';
 import { getClientIp, normalizeIp } from '@/lib/ip';
 
 function roundSol(val: number): number {
-  return Math.round(val * 10000) / 10000;
+  return Math.round(val * 1e6) / 1e6;
 }
 
 /**

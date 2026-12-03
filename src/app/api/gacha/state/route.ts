@@ -92,6 +92,7 @@ export async function GET(request: NextRequest) {
       minigameWinLogs,
       allRecentLogsRaw,
       allTotalLogCount: allTotalLogCountShared,
+      seasonDoc,
     } = shared;
     const allTotalLogCount = allTotalLogCountShared;
 
@@ -144,7 +145,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const roundSol = (v: number) => Math.round(v * 10000) / 10000;
+    const roundSol = (v: number) => Math.round(v * 1e6) / 1e6;
     const usedWinsByMember: Record<string, number> = {};
     const usedGachaSolByMember: Record<string, number> = {};
     for (const app of validAppsRaw as any[]) {
@@ -184,9 +185,33 @@ export async function GET(request: NextRequest) {
       availableGachaSolByMember[m.name] = Math.max(0, roundSol(earned - used));
     }
 
+    // 🏆 시즌 구분 (2026-12-03 가챠 시즌2): 시즌 시작 이후 당첨/도전만 현재 시즌 기록. 이전 기록은 시즌1 탭
+    const seasonStartAt = Number(seasonDoc?.startAt) || 0;
+    const seasonNo = Number(seasonDoc?.season) || 1;
+    const baselinePlayed: Record<string, number> = seasonDoc?.baselinePlayed || {};
+    const seasonWinsByMember: Record<string, number> = {};
+    const prevWinsByMember: Record<string, number> = {};
+    const seasonLastWin: Record<string, string> = {};
+    for (const doc of allWinsRaw as any[]) {
+      if (!doc?.member) continue;
+      if ((doc.createdAt || 0) >= seasonStartAt) {
+        seasonWinsByMember[doc.member] = (seasonWinsByMember[doc.member] || 0) + 1;
+        if (!seasonLastWin[doc.member] && doc.createdAt) seasonLastWin[doc.member] = new Date(doc.createdAt + 9 * 3600 * 1000).toISOString().replace('T', ' ').substring(0, 16);
+      } else prevWinsByMember[doc.member] = (prevWinsByMember[doc.member] || 0) + 1;
+    }
+    const sortStats = (a: { totalWins: number; totalSubmissions: number }, b: { totalWins: number; totalSubmissions: number }) =>
+      b.totalWins !== a.totalWins ? b.totalWins - a.totalWins : b.totalSubmissions - a.totalSubmissions;
+    const prevSeasonWinStats = seasonStartAt
+      ? MEMBERS.map((m) => {
+          const totalWins = prevWinsByMember[m.name] || 0;
+          const totalSubmissions = Number(baselinePlayed[m.name]) || 0;
+          return { member: m.name, totalSubmissions, totalWins, usedWins: 0, availableWins: 0, winRate: totalSubmissions > 0 ? Math.min(100, Math.round((totalWins / totalSubmissions) * 100)) : 0 };
+        }).sort(sortStats)
+      : [];
+
     const gachaWinStats = MEMBERS.map((m) => {
-      const totalWins = actualWinsByMember[m.name] || 0;
-      const totalSubmissions = ticketsByMember[m.name]?.totalPlayed || 0;
+      const totalWins = seasonStartAt ? seasonWinsByMember[m.name] || 0 : actualWinsByMember[m.name] || 0;
+      const totalSubmissions = Math.max(0, (ticketsByMember[m.name]?.totalPlayed || 0) - (seasonStartAt ? Number(baselinePlayed[m.name]) || 0 : 0));
       const usedWins = usedWinsByMember[m.name] || 0;
       const availableWins = Math.max(0, totalWins - usedWins);
       const winRate =
@@ -198,12 +223,9 @@ export async function GET(request: NextRequest) {
         usedWins,
         availableWins,
         winRate,
-        lastWinDate: lastWinDateByMember[m.name],
+        lastWinDate: seasonStartAt ? seasonLastWin[m.name] : lastWinDateByMember[m.name],
       };
-    }).sort((a, b) => {
-      if (b.totalWins !== a.totalWins) return b.totalWins - a.totalWins;
-      return b.totalSubmissions - a.totalSubmissions;
-    });
+    }).sort(sortStats);
 
     // 식사배틀 승점 ↔ 가챠권 교환 현황 집계
     const mealWinsByMember: Record<string, number> = {};
@@ -359,6 +381,7 @@ export async function GET(request: NextRequest) {
         allRecentLogs,
         allTotalLogCount,
         gachaWinStats,
+        gachaSeason: { season: seasonNo, startAt: seasonStartAt, prevSeasonWinStats },
         usedWinsByMember,
         availableGachaSolByMember,
         mealWinSummaryByMember,

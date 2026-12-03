@@ -8,7 +8,12 @@ export const dynamic = 'force-dynamic';
 const MEAL_SOL_PER_WIN = 0.002; // 식사배틀 5WIN = 0.01 SOL (1WIN = 0.002 SOL)
 const roundSol = (v: number) => Math.round(v * 1000000) / 1000000;
 
-const OPERATOR_SOL_ADDRESS = '8e3z8Hrqh4T5NRxJVNczqcLKFXsfWtjEuw3zsHrHDUVi';
+// 2026-12-03: 운영자 지갑을 식사배틀 지갑과 가챠 지갑으로 분리
+const WALLETS = {
+  meal: 'AS8Yi5F8HEixNBzSgwUVV2p7GnyRKV5va14pJr84vZqR',
+  gacha: '8e3z8Hrqh4T5NRxJVNczqcLKFXsfWtjEuw3zsHrHDUVi',
+} as const;
+type WalletKind = keyof typeof WALLETS;
 const BALANCE_CACHE_TTL_MS = 60 * 60 * 1000; // 기본 1시간마다 잔고 자동 업데이트
 const FORCE_REFRESH_COOLDOWN_MS = 10 * 1000; // 수동 새로고침 시 10초 쿨다운으로 RPC 과부하 방지
 const PRICE_CACHE_TTL_MS = 60 * 1000; // 시세는 현재시점 기준 (1분 단기 보호 캐시)
@@ -30,7 +35,7 @@ interface CachedPrice {
 }
 
 const g = globalThis as unknown as {
-  __aialTreasuryCache?: CachedTreasury;
+  __aialTreasuryCaches?: Record<string, CachedTreasury>;
   __aialSolPriceCache?: CachedPrice;
 };
 
@@ -117,6 +122,11 @@ async function fetchCurrentSolPriceKrw(): Promise<{ priceKrw: number; source: st
 export async function GET(request: NextRequest) {
   const now = Date.now();
   const forceRefresh = request.nextUrl.searchParams.get('force') === '1';
+  const wallet: WalletKind = request.nextUrl.searchParams.get('wallet') === 'gacha' ? 'gacha' : 'meal';
+  const OPERATOR_SOL_ADDRESS = WALLETS[wallet];
+  const balanceDocId = `operator_sol_balance__${wallet}`;
+  g.__aialTreasuryCaches = g.__aialTreasuryCaches || {};
+  const caches = g.__aialTreasuryCaches;
 
   try {
     const db = await getDatabase();
@@ -128,13 +138,13 @@ export async function GET(request: NextRequest) {
     const effectiveBalanceTtl = forceRefresh ? FORCE_REFRESH_COOLDOWN_MS : BALANCE_CACHE_TTL_MS;
 
     if (
-      g.__aialTreasuryCache &&
-      now - g.__aialTreasuryCache.balanceUpdatedAt < effectiveBalanceTtl
+      caches[wallet] &&
+      now - caches[wallet].balanceUpdatedAt < effectiveBalanceTtl
     ) {
-      balanceSol = g.__aialTreasuryCache.balanceSol;
-      balanceUpdatedAt = g.__aialTreasuryCache.balanceUpdatedAt;
+      balanceSol = caches[wallet].balanceSol;
+      balanceUpdatedAt = caches[wallet].balanceUpdatedAt;
     } else if (col && !forceRefresh) {
-      const dbDoc = (await col.findOne({ _id: 'operator_sol_balance' as any })) as any;
+      const dbDoc = (await col.findOne({ _id: balanceDocId as any })) as any;
       if (
         dbDoc &&
         typeof dbDoc.balanceSol === 'number' &&
@@ -145,7 +155,7 @@ export async function GET(request: NextRequest) {
         const cachedAt: number = dbDoc.balanceUpdatedAt;
         balanceSol = cachedBal;
         balanceUpdatedAt = cachedAt;
-        g.__aialTreasuryCache = { balanceSol: cachedBal, balanceUpdatedAt: cachedAt };
+        caches[wallet] = { balanceSol: cachedBal, balanceUpdatedAt: cachedAt };
       }
     }
 
@@ -154,10 +164,10 @@ export async function GET(request: NextRequest) {
       if (freshBalance !== null) {
         balanceSol = freshBalance;
         balanceUpdatedAt = now;
-        g.__aialTreasuryCache = { balanceSol, balanceUpdatedAt };
+        caches[wallet] = { balanceSol, balanceUpdatedAt };
         if (col) {
           await col.updateOne(
-            { _id: 'operator_sol_balance' as any },
+            { _id: balanceDocId as any },
             {
               $set: {
                 address: OPERATOR_SOL_ADDRESS,
@@ -170,11 +180,11 @@ export async function GET(request: NextRequest) {
         }
       } else {
         // RPC 일시 장애 시 마지막 저장값 fallback
-        if (g.__aialTreasuryCache) {
-          balanceSol = g.__aialTreasuryCache.balanceSol;
-          balanceUpdatedAt = g.__aialTreasuryCache.balanceUpdatedAt;
+        if (caches[wallet]) {
+          balanceSol = caches[wallet].balanceSol;
+          balanceUpdatedAt = caches[wallet].balanceUpdatedAt;
         } else if (col) {
-          const fallbackDoc = (await col.findOne({ _id: 'operator_sol_balance' as any })) as any;
+          const fallbackDoc = (await col.findOne({ _id: balanceDocId as any })) as any;
           if (fallbackDoc && typeof fallbackDoc.balanceSol === 'number') {
             balanceSol = fallbackDoc.balanceSol;
             balanceUpdatedAt = Number(fallbackDoc.balanceUpdatedAt) || now;
@@ -233,7 +243,7 @@ export async function GET(request: NextRequest) {
     // 상쇄될 "회수 예정" 금액을 지갑 잔고에 임시로 더해 보여주기 위한 값 (treasury_cache에 수동 기록)
     let balanceAdjustmentSol = 0;
     let balanceAdjustmentLabel = '';
-    if (col) {
+    if (col && wallet === 'gacha') {
       const adjDoc = (await col.findOne({ _id: 'manual_balance_adjustment' as any })) as any;
       if (adjDoc && typeof adjDoc.amountSol === 'number') {
         balanceAdjustmentSol = adjDoc.amountSol;
@@ -338,6 +348,12 @@ export async function GET(request: NextRequest) {
       mealPendingSol = roundSol(mealAvailableWinsTotal * MEAL_SOL_PER_WIN);
     }
 
+    // 지갑별로 그 지갑에서 나갈 리워드만 차감
+    if (wallet === 'gacha') {
+      mealPendingSol = 0;
+      mealAvailableWinsTotal = 0;
+      mealClaimable5WinsTotal = 0;
+    } else gachaPendingSol = 0;
     const totalClaimableSol = roundSol(mealPendingSol + gachaPendingSol);
     // 수동 보정값(회수 예정 금액)까지 합산한 실질 잔고 기준으로 예상 남은 잔고를 산출
     const estimatedRemainingSol =
@@ -360,6 +376,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      wallet,
       address: OPERATOR_SOL_ADDRESS,
       balanceSol,
       balanceKrw,

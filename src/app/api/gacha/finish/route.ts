@@ -334,7 +334,7 @@ export async function POST(request: NextRequest) {
           .substring(0, 19);
         const wonLabels = wonRecords.map((w) => `${w.rarity ? getRarityLabel(w.rarity) + ' ' : ''}${w.boxLabel}`).join(', ');
         const totalRewardSol = Number(
-          wonRecords.reduce((sum, w) => sum + (w.rewardAmount || 0.01), 0).toFixed(4)
+          wonRecords.reduce((sum, w) => sum + (w.rewardAmount || 0.01), 0).toFixed(6)
         );
         const stockLine =
           totalRemainingAcrossAll === 0

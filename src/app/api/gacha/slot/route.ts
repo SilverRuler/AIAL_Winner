@@ -1,3 +1,4 @@
+import { scaleGachaSol } from '@/constants/gacha';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { GachaWinRecord } from '@/types/gacha';
@@ -94,7 +95,7 @@ export async function POST(request: NextRequest) {
       reels = [s1, s2, s3];
     }
 
-    const rewardAmount = won && winSymbol ? winSymbol.reward : 0;
+    const rewardAmount = won && winSymbol ? scaleGachaSol(winSymbol.reward) : 0; // 시즌2: 1/10
 
     let winRecord: GachaWinRecord | null = null;
     if (won && winSymbol) {

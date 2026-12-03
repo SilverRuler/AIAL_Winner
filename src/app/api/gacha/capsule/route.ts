@@ -1,3 +1,4 @@
+import { scaleGachaSol } from '@/constants/gacha';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { GachaWinRecord } from '@/types/gacha';
@@ -6,7 +7,7 @@ import { getAllMemberTicketBalances, getGachaMachineOps, getTelegramConfig, reco
 
 // 캡슐토이(#15) 전용 가챠권 소모량별 당첨 확률
 const CAPSULE_WIN_RATES: Record<number, number> = { 1: 10, 2: 25, 3: 40 };
-const CAPSULE_REWARD_AMOUNT = 0.005;
+const CAPSULE_REWARD_AMOUNT = scaleGachaSol(0.005); // 시즌2: 1/10
 
 const CAPSULE_PRIZES = [
   { key: 'zerotwo', name: '제로투', colorTheme: 'rose' as const },

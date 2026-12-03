@@ -19,7 +19,14 @@ interface OperatorBalanceModalProps {
   onClose: () => void;
   /** 관리자 로그인 시에만 예상 남은 잔고(미신청 리워드 차감)를 보여준다 */
   isAdmin?: boolean;
+  /** 2026-12-03 지갑 분리: meal = 식사배틀 지갑 (기본), gacha = 가챠 지갑 */
+  wallet?: 'meal' | 'gacha';
 }
+
+const WALLET_ADDRESS = {
+  meal: 'AS8Yi5F8HEixNBzSgwUVV2p7GnyRKV5va14pJr84vZqR',
+  gacha: '8e3z8Hrqh4T5NRxJVNczqcLKFXsfWtjEuw3zsHrHDUVi',
+} as const;
 
 interface RewardLiabilitySummary {
   mealAvailableWinsTotal: number;
@@ -59,7 +66,7 @@ function formatKstTime(ts?: number | null): string {
   return `${yyyy}-${mm}-${dd} ${hh}:${mi} KST`;
 }
 
-export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOpen, onClose, isAdmin = false }) => {
+export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOpen, onClose, isAdmin = false, wallet = 'meal' }) => {
   const [data, setData] = useState<TreasuryData | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
@@ -70,8 +77,8 @@ export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOp
     setError('');
     try {
       const url = force
-        ? `/api/treasury?force=1&_t=${Date.now()}`
-        : `/api/treasury?_t=${Date.now()}`;
+        ? `/api/treasury?wallet=${wallet}&force=1&_t=${Date.now()}`
+        : `/api/treasury?wallet=${wallet}&_t=${Date.now()}`;
       const headers: Record<string, string> = {};
       if (isAdmin && typeof window !== 'undefined') {
         const id = sessionStorage.getItem('aial_admin_id') || localStorage.getItem('aial_admin_id') || '';
@@ -93,7 +100,7 @@ export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOp
     } finally {
       setIsLoading(false);
     }
-  }, [isAdmin]);
+  }, [isAdmin, wallet]);
 
   useEffect(() => {
     if (isOpen) {
@@ -128,8 +135,8 @@ export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOp
               <Wallet className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg font-black text-white">운영자 리워드 잔고</h2>
-              <p className="text-[11px] text-slate-400">Solana(SOL) 지갑 실시간 현황</p>
+              <h2 className="text-base sm:text-lg font-black text-white">{wallet === 'gacha' ? '가챠 운영자 지갑' : '식사배틀 운영자 지갑'}</h2>
+              <p className="text-[11px] text-slate-400">{wallet === 'gacha' ? '가챠 리워드 지급용' : '식사배틀 리워드 지급용'} Solana(SOL) 지갑 실시간 현황</p>
             </div>
           </div>
 
@@ -226,7 +233,7 @@ export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOp
                 <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
                   <div className="flex items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-2">
                     <span className="text-[11px] font-mono text-slate-300 truncate select-all">
-                      {data?.address || '8e3z8Hrqh4T5NRxJVNczqcLKFXsfWtjEuw3zsHrHDUVi'}
+                      {data?.address || WALLET_ADDRESS[wallet]}
                     </span>
                     <div className="flex items-center gap-1 shrink-0">
                       <button
@@ -243,7 +250,7 @@ export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOp
                       </button>
                       <a
                         href={`https://solscan.io/account/${
-                          data?.address || '8e3z8Hrqh4T5NRxJVNczqcLKFXsfWtjEuw3zsHrHDUVi'
+                          data?.address || WALLET_ADDRESS[wallet]
                         }`}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -309,29 +316,29 @@ export const OperatorBalanceModal: React.FC<OperatorBalanceModalProps> = ({ isOp
                   </div>
 
                   <div className="pt-2 border-t border-slate-800/80 space-y-1 text-[11px] text-slate-300">
-                    <div className="flex items-center justify-between gap-2">
+                    {wallet === 'meal' && (<div className="flex items-center justify-between gap-2">
                       <span className="text-slate-400">
                         식사배틀 신청 가능 ({data.rewardLiability.mealAvailableWinsTotal} WIN · 5WIN=0.01 SOL)
                       </span>
                       <span className="font-mono font-bold text-amber-300">
                         -{data.rewardLiability.mealPendingSol.toFixed(4)} SOL
                       </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
+                    </div>)}
+                    {wallet === 'gacha' && (<div className="flex items-center justify-between gap-2">
                       <span className="text-slate-400">가챠 신청 가능 리워드</span>
                       <span className="font-mono font-bold text-amber-300">
-                        -{data.rewardLiability.gachaPendingSol.toFixed(4)} SOL
+                        -{data.rewardLiability.gachaPendingSol.toFixed(6)} SOL
                       </span>
-                    </div>
+                    </div>)}
                     <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
                       <span className="text-slate-200 font-bold">차감 예정 리워드 합계</span>
                       <span className="font-mono font-black text-rose-300">
-                        -{data.rewardLiability.totalClaimableSol.toFixed(4)} SOL
+                        -{data.rewardLiability.totalClaimableSol.toFixed(6)} SOL
                       </span>
                     </div>
-                    <p className="text-[10px] text-slate-500 pt-0.5">
+                    {wallet === 'meal' && <p className="text-[10px] text-slate-500 pt-0.5">
                       ※ 5WIN 단위 즉시 신청 가능분 {data.rewardLiability.mealClaimable5WinsTotal} WIN 포함, 전체 잔여 승수 기준 보수적 산정
-                    </p>
+                    </p>}
                   </div>
                 </div>
               )}

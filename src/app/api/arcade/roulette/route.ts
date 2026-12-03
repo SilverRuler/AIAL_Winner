@@ -4,6 +4,7 @@
  *  - 결과는 서버가 정하고, 화면(휠)은 서버가 준 칸(segmentIndex)에 멈추는 연출만 한다.
  *  - 중복 방지: daily_roulette_logs 의 _id = "<KST날짜>__<멤버>" → 두 번째 insert 는 실패 → 보상은 insert 성공 후에만.
  */
+import { scaleGachaSol } from '@/constants/gacha';
 import { NextRequest } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { grantGachaTickets, isAdminAuthorized, recordGachaLog } from '@/lib/gachaServer';
@@ -21,11 +22,11 @@ const SEGMENTS: { outcome: Outcome; label: string; color: string }[] = [
   { outcome: 'none', label: '꽝', color: '#334155' },
   { outcome: 't1', label: '가챠권 +1', color: '#0e7490' },
   { outcome: 'none', label: '꽝', color: '#475569' },
-  { outcome: 'jackpot', label: '잭팟 0.002 SOL', color: '#d97706' },
+  { outcome: 'jackpot', label: '잭팟 0.0002 SOL', color: '#d97706' },
 ];
 /** 확률(%) — 기대값 ≈ 0.51장/인/일 */
 const WEIGHTS: Record<Outcome, number> = { none: 55, t1: 33, t2: 9, jackpot: 3 };
-const JACKPOT_SOL = 0.002;
+const JACKPOT_SOL = scaleGachaSol(0.002); // 시즌2: 1/10
 
 function pickOutcome(): Outcome {
   let r = Math.random() * 100;

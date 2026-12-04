@@ -53,11 +53,11 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
             <div className="p-4 space-y-2.5 leading-relaxed font-medium">
               <p className="flex items-start gap-2">
                 <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span>그동안 점수가 <strong className="text-white">88점 부근에서 잘 넘어가지 않던</strong> 문제가 있어 AI 평가 기준을 완화했습니다(261204: 이전의 평가 방식으로 회귀하고 88점 벽만 뚫음)</span>
+                <span>그동안 점수가 <strong className="text-white">88점 부근에서 잘 넘어가지 않던</strong> 문제가 있어 AI 평가 기준을 완화했습니다(추가사항: 이전의 평가 방식으로 회귀하고 88점 벽만 뚫음).</span>
               </p>
               <p className="flex items-start gap-2">
                 <Trophy className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                <span>점수는 그대로 0점 ~ 100점이며, 충분하고 적절한 식사 사진이라면 <strong className="text-emerald-300">90점 이상</strong>도 받을 수 있습니다.</span>
+                <span>점수는 그대로 0점 ~ 100점이며, 평범한 일상 식사는 예전처럼 냉정하게 평가하되 누가 봐도 특별하고 공들인 식사는 88점에 머물지 않고 <strong className="text-emerald-300">90점 이상</strong>을 받을 수 있습니다.</span>
               </p>
               <p className="flex items-start gap-2">
                 <Bell className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />

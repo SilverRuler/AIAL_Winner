@@ -15,6 +15,7 @@ import {
 import { PACHINKO_DAILY_LAUNCH_LIMIT } from '@/app/api/gacha/pachinko/route';
 import { resolveReservations } from '@/lib/gachaReservation';
 import { getGachaSharedRaw } from '@/lib/gachaStateCache';
+import { formatMinigameWin, formatWin, STATE_LITE_WINS } from '@/lib/gachaWinFeed';
 import {
   buildGachaPageLabel,
   getActivePresenceCount,
@@ -112,23 +113,6 @@ export async function GET(request: NextRequest) {
       };
     }
 
-    const formatWin = (doc: any) => ({
-      id: doc.id || doc._id.toString(),
-      member: doc.member,
-      boxId: doc.boxId,
-      boxLabel: doc.boxLabel,
-      colorTheme: doc.colorTheme,
-      rewardType: doc.rewardType || 'SOL',
-      rewardAmount: typeof doc.rewardAmount === 'number' ? doc.rewardAmount : 0.01,
-      ...(doc.rarity === 'gold' || doc.rarity === 'rainbow' ? { rarity: doc.rarity } : {}),
-      ...(doc.hasReplay ? { hasReplay: true, replayId: doc.replayId || doc.id } : {}),
-      unboxed: Boolean(doc.unboxed),
-      claimStatus: doc.claimStatus || 'unclaimed',
-      walletAddress: doc.walletAddress || '',
-      memo: doc.memo || '',
-      createdAt: doc.createdAt || 0,
-      claimedAt: doc.claimedAt,
-    });
 
     // 멤버별 총 가챠 성공 수 / 기신청 수 / 남은 신청 가능 수 집계
     const actualWinsByMember: Record<string, number> = {};
@@ -265,37 +249,15 @@ export async function GET(request: NextRequest) {
       };
     }
 
-    const recentWins = allWinsRaw.map(formatWin);
-
-    // SOL 이 아닌 보상(가챠권·쇠구슬)으로 끝나는 미니게임 당첨도 "UFO 가챠 당첨 현황"에 함께 보여주기 위한 피드.
-    // gacha_wins 에 넣으면 SOL 리워드 집계가 틀어지므로 로그(gacha_logs)에서 당첨 건만 골라 별도로 내려준다.
-    // (캡슐토이·777 은 SOL 보상이라 이미 gacha_wins → recentWins 에 포함됨)
-    const minigameWins = (minigameWinLogs as any[]).map((doc) => {
-      const m = doc.meta || {};
-      let boxLabel = '';
-      let rewardText = '';
-      if (doc.type === 'janken') {
-        boxLabel = '짱켄맨 승리';
-        rewardText = `가챠권 +${Number(m.ticketsAwarded) || 0}장`;
-      } else if (doc.type === 'pachinko') {
-        boxLabel = `파친코 대당첨 ${Array.isArray(m.reels) ? m.reels.join('') : ''}`.trim();
-        rewardText = `보너스 구슬 ${Number(m.bonusBalls) || 0}개`;
-      } else {
-        boxLabel = m.resultType === 'double' ? '룰렛 전액 2배' : '룰렛 당첨';
-        rewardText = `가챠권 +${Number(m.actualDelta) || 0}장`;
-      }
-      return {
-        id: doc.id || String(doc._id),
-        member: doc.member,
-        boxLabel,
-        rewardText,
-        source: doc.type,
-        createdAt: typeof doc.createdAt === 'number' ? doc.createdAt : 0,
-      };
-    });
-    const unclaimedWins = allWinsRaw
-      .filter((d: any) => (d.claimStatus || 'unclaimed') === 'unclaimed')
-      .map(formatWin);
+    // lite=1 (gacha2 웹): 최근 몇 건만 + 전체 건수. 전체 목록은 /api/gacha/wins 에서 페이지 단위로.
+    // lite 가 아니면(옛 위너 /gacha 페이지) 예전처럼 전체를 보낸다.
+    const lite = searchParams.get('lite') === '1';
+    const recentWins = (lite ? allWinsRaw.slice(0, STATE_LITE_WINS) : allWinsRaw).map(formatWin);
+    const minigameWins = (lite ? (minigameWinLogs as any[]).slice(0, STATE_LITE_WINS) : (minigameWinLogs as any[])).map(formatMinigameWin);
+    const winsFeedTotal = allWinsRaw.length + (minigameWinLogs as any[]).length;
+    const unclaimedWins = lite
+      ? undefined
+      : allWinsRaw.filter((d: any) => (d.claimStatus || 'unclaimed') === 'unclaimed').map(formatWin);
 
     // 다음 순번 예약 대기열 진행 (락 해제 시 예약자에게 시작권 부여) + 요청자 접속 흔적 갱신
     const tBeforeResv = Date.now();
@@ -378,6 +340,7 @@ export async function GET(request: NextRequest) {
         unclaimedWins,
         recentWins,
         minigameWins,
+        winsFeedTotal,
         recentLogs,
         recentLogsMachineIndex: qMachineIdx ?? null,
         totalLogCount: totalLogCountOut,

@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   const id = new URL(request.url).searchParams.get('id') || '';
-  if (!/^gwin_[\w]+$/.test(id)) return NextResponse.json({ success: false, message: '잘못된 요청' }, { status: 400 });
+  if (!/^g(win|play)_[\w]+$/.test(id)) return NextResponse.json({ success: false, message: '잘못된 요청' }, { status: 400 });
   // 1) GCP 리플레이 저장소 → 2) 예전/임시 저장분은 MongoDB
   const stored = await getReplayFromStore(id);
   if (stored) {

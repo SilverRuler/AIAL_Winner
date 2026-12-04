@@ -17,7 +17,22 @@ if (!TOKEN || TOKEN.length < 24) {
 }
 fs.mkdirSync(DIR, { recursive: true });
 
-const ID_RE = /^gwin_[\w]{4,80}$/;
+const ID_RE = /^g(win|play)_[\w]{4,80}$/;
+// 꽝 리플레이(gplay_*)는 30일 보관 (12-05). 당첨(gwin_*)은 계속 보관.
+const LOSS_KEEP_MS = 30 * 86400_000;
+function sweepLossReplays() {
+  fs.readdir(DIR, (err, names) => {
+    if (err) return;
+    const cut = Date.now() - LOSS_KEEP_MS;
+    for (const n of names) {
+      if (!n.startsWith("gplay_")) continue;
+      const f = path.join(DIR, n);
+      fs.stat(f, (e, st) => { if (!e && st.mtimeMs < cut) fs.unlink(f, () => {}); });
+    }
+  });
+}
+sweepLossReplays();
+setInterval(sweepLossReplays, 3600_000);
 const send = (res, code, body, headers = {}) => {
   res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", ...headers });
   res.end(typeof body === "string" ? body : JSON.stringify(body));

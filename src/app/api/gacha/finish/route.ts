@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { GachaBoxItem, GachaWinRecord } from '@/types/gacha';
-import { saveReplayForWin } from '@/lib/gachaReplay';
+import { savePlayReplay } from '@/lib/gachaReplay';
 import {
   GACHA_PHYSICS,
   GACHA_TOTAL_SLOTS,
@@ -224,8 +224,9 @@ export async function POST(request: NextRequest) {
       // 하이라이트 리플레이: 이번 턴 관전 프레임(최근 30초)을 첫 당첨 기록에 붙여 저장
       try {
         const first = wonRecords[0];
-        const saved = await saveReplayForWin(db, {
-          winId: first.id,
+        const saved = await savePlayReplay(db, {
+          id: first.id,
+          won: true,
           machineIndex,
           member,
           boxLabel: first.boxLabel,
@@ -238,6 +239,17 @@ export async function POST(request: NextRequest) {
         console.error('replay save error', e);
       }
       await db.collection('gacha_wins').insertMany(wonRecords.map((r) => ({ ...r, _id: r.id as any })));
+    } else {
+      // 꽝도 리플레이로 남긴다 (12-05, 30일 보관 · 응답을 늦추지 않게 기다리지 않음)
+      savePlayReplay(db, {
+        id: `gplay_${now}_${Math.random().toString(36).substring(2, 7)}`,
+        won: false,
+        machineIndex,
+        member,
+        boxLabel: '꽝',
+        items: currentItems,
+        now,
+      }).catch((e) => console.error('loss replay save error', e));
     }
 
     // 연속 가챠 세션 잔여 횟수 계산

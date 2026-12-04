@@ -1,6 +1,6 @@
 // 하이라이트 리플레이 + 응원 이모지 — 프로세스 메모리 허브 (pm2 단일 프로세스 기준)
 //  - 리플레이: /api/gacha/live 로 들어오는 관전용 위치 프레임을 기계별로 최근 30초만 녹화해 두었다가,
-//    finish 에서 당첨이 확정되면 gacha_replays 에 저장한다.
+//    finish 에서 매 판 저장한다 (12-05: 당첨뿐 아니라 꽝도. 꽝은 30일 보관).
 //  - 응원: 기계별 최근 응원 이모지를 짧게 보관하고, 시청 중인 클라이언트가 폴링으로 가져간다.
 import type { Db } from 'mongodb';
 
@@ -101,34 +101,73 @@ export function recordLiveFrame(frame: any) {
   if (rec.frames.length > REC_MAX_FRAMES) rec.frames.splice(0, rec.frames.length - REC_MAX_FRAMES);
 }
 
-/** finish 에서 당첨 시 호출: 해당 기계·멤버의 최근 녹화를 꺼내 저장 */
-export async function saveReplayForWin(
+// 🎬 모든 플레이 리플레이 (12-05): 당첨은 계속 보관, 꽝은 30일 보관. 목록용 메타는 gacha_plays.
+export const LOSS_REPLAY_KEEP_MS = 30 * 86400_000;
+const gi = globalThis as unknown as { __aialPlaysIdx?: boolean };
+async function ensurePlaysIndex(db: Db) {
+  if (gi.__aialPlaysIdx) return;
+  gi.__aialPlaysIdx = true;
+  await Promise.all([
+    db.collection('gacha_plays').createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 }),
+    db.collection('gacha_plays').createIndex({ machineIndex: 1, createdAt: -1 }),
+  ]).catch((e) => {
+    gi.__aialPlaysIdx = false;
+    console.warn('gacha_plays index', e?.message);
+  });
+}
+
+/**
+ * finish 에서 매 판 호출: 해당 기계·멤버의 이번 판 녹화를 꺼내 저장하고 녹화는 비운다(연속 회차가 섞이지 않게).
+ *  - 당첨(won): 저장소 실패 시 MongoDB 에 예비 저장 (잃어버리지 않게)
+ *  - 꽝: 저장소에만 저장 (MongoDB 용량 보호), 30일 뒤 정리
+ */
+export async function savePlayReplay(
   db: Db,
-  args: { winId: string; machineIndex: number; member: string; boxLabel: string; rarity?: string; items: unknown[]; now: number }
+  args: { id: string; won: boolean; machineIndex: number; member: string; boxLabel: string; rarity?: string; items: unknown[]; now: number }
 ): Promise<boolean> {
   const rec = hub().recs.get(args.machineIndex);
   if (!rec || rec.member !== args.member || args.now - rec.lastAt > REC_STALE_MS || rec.frames.length < 10) return false;
   const t0 = rec.frames[0].t;
   const frames = rec.frames.map((f) => ({ ...f, t: f.t - t0 }));
+  rec.frames = [];
   const doc = {
     machineIndex: args.machineIndex,
     member: args.member,
     boxLabel: args.boxLabel,
+    won: args.won,
     ...(args.rarity ? { rarity: args.rarity } : {}),
     items: args.items,
     frames,
     createdAt: args.now,
   };
-  if (await putReplayToStore(args.winId, doc)) return true;
-  try {
-    await db.collection('gacha_replays').insertOne({ _id: args.winId as any, ...doc });
-    // 오래된 리플레이 정리 (21일)
-    db.collection('gacha_replays').deleteMany({ createdAt: { $lt: args.now - 21 * 86400_000 } }).catch(() => {});
-    return true;
-  } catch (e) {
-    console.error('saveReplayForWin failed', e);
-    return false;
+  let saved = await putReplayToStore(args.id, doc);
+  if (!saved && args.won) {
+    try {
+      await db.collection('gacha_replays').insertOne({ _id: args.id as any, ...doc });
+      // 오래된 리플레이 정리 (21일)
+      db.collection('gacha_replays').deleteMany({ createdAt: { $lt: args.now - 21 * 86400_000 } }).catch(() => {});
+      saved = true;
+    } catch (e) {
+      console.error('savePlayReplay mongo fallback failed', e);
+    }
   }
+  if (saved) {
+    ensurePlaysIndex(db).catch(() => {});
+    await db
+      .collection('gacha_plays')
+      .insertOne({
+        _id: args.id as any,
+        machineIndex: args.machineIndex,
+        member: args.member,
+        won: args.won,
+        boxLabel: args.boxLabel,
+        ...(args.rarity ? { rarity: args.rarity } : {}),
+        createdAt: args.now,
+        ...(args.won ? {} : { expireAt: new Date(args.now + LOSS_REPLAY_KEEP_MS) }),
+      })
+      .catch((e) => console.warn('gacha_plays insert', e?.message));
+  }
+  return saved;
 }
 
 export const CHEER_EMOJIS = ['👏', '🔥', '😱', '🍀', '💪', '😂', '❤️', '🎉'] as const;

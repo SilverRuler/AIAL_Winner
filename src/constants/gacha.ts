@@ -548,7 +548,7 @@ export const GACHA_SLOT_DIFFICULTY_TEXT = [
   '난이도 6.5 (밀판)',
   '난이도 - (캡슐토이)',
   '난이도 7 (회전판)',
-  '난이도 7.5 (기믹)',
+  '난이도 8.5 (기믹)',
 ] as const;
 
 export function getMachineLabel(machineIndex: number): string {

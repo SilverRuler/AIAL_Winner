@@ -109,8 +109,12 @@ export async function GET(request: NextRequest) {
     const rb = bets.filter((b: any) => b.roundId === id) as any[];
     const pool = rb.reduce((a, b) => a + b.amount, 0);
     const byChoice: Record<string, number> = {};
-    for (const b of rb) byChoice[b.choice] = (byChoice[b.choice] || 0) + b.amount;
-    return { id, date: o.date, slot: o.slot, closesAt: o.closesAt, pool, bettors: rb.length, byChoice, myBet: rb.find((b) => b.member === member) || null };
+    const byChoiceCount: Record<string, number> = {};
+    for (const b of rb) {
+      byChoice[b.choice] = (byChoice[b.choice] || 0) + b.amount;
+      byChoiceCount[b.choice] = (byChoiceCount[b.choice] || 0) + 1;
+    }
+    return { id, date: o.date, slot: o.slot, closesAt: o.closesAt, pool, bettors: rb.length, byChoice, byChoiceCount, myBet: rb.find((b) => b.member === member) || null };
   });
   return jsonNoStore({
     success: true,

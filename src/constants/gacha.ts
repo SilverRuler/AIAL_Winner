@@ -141,14 +141,15 @@ export const TURNTABLE_SPEED = 0.42; // rad/s (약 15초에 1바퀴)
 export const TURNTABLE_SKIN_SLOTS = [1, 4, 7, 10, 12] as const;
 export const TURNTABLE_SKIN_NAMES = ['마린', '타야마', '미쿠', '산드로네', '마키마'] as const;
 
-export type GachaGimmick = 'heavy' | 'slippery' | 'ball' | 'tower';
-/** #17 기믹 상품 (자리 번호로 고정: 0 무거운 상자 · 1 미끄러운 상자 · 2 굴러가는 공 · 3,4 2단 탑) */
+export type GachaGimmick = 'heavy' | 'slippery' | 'ball' | 'tower' | 'dice' | 'roly';
+/** #17 기믹 상품 (자리 번호로 고정, 2026-12-04 개편: 5개 전부 다른 기믹 · 더 어렵게)
+ *  0 무거운 강철 상자 · 1 미끄러운 얼음판(납작) · 2 통통 튀는 공 · 3 꼬마 주사위 · 4 오뚝이 */
 export const GIMMICK_SEATS: ReadonlyArray<{ gimmick: GachaGimmick; name: string; w: number; h: number; d: number; x: number; z: number; layer: number; yaw: number }> = [
   { gimmick: 'heavy', name: '무거운 강철 상자', w: 0.52, h: 0.40, d: 0.52, x: 0.24, z: -1.10, layer: 0, yaw: 0.5 },
-  { gimmick: 'slippery', name: '미끄러운 얼음 상자', w: 0.50, h: 0.36, d: 0.62, x: 1.20, z: -0.52, layer: 0, yaw: -0.7 },
-  { gimmick: 'ball', name: '굴러가는 공', w: 0.46, h: 0.46, d: 0.46, x: -1.10, z: -1.10, layer: 0, yaw: 0 },
-  { gimmick: 'tower', name: '탑 블록(아래)', w: 0.40, h: 0.30, d: 0.40, x: 0.62, z: 0.46, layer: 0, yaw: 0.2 },
-  { gimmick: 'tower', name: '탑 블록(위)', w: 0.40, h: 0.30, d: 0.40, x: 0.62, z: 0.46, layer: 1, yaw: 0.45 },
+  { gimmick: 'slippery', name: '미끄러운 얼음판', w: 0.58, h: 0.24, d: 0.66, x: 1.18, z: -0.50, layer: 0, yaw: -0.7 },
+  { gimmick: 'ball', name: '통통 튀는 공', w: 0.40, h: 0.40, d: 0.40, x: -1.06, z: -1.08, layer: 0, yaw: 0 },
+  { gimmick: 'dice', name: '꼬마 주사위', w: 0.24, h: 0.24, d: 0.24, x: 0.66, z: 0.50, layer: 0, yaw: 0.35 },
+  { gimmick: 'roly', name: '오뚝이', w: 0.36, h: 0.52, d: 0.36, x: -0.16, z: -0.28, layer: 0, yaw: 0 },
 ];
 
 export function getTurntableSkinSlot(seatIndex: number): number {

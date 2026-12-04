@@ -1,8 +1,9 @@
 /**
  * 📈 팀 내 가상 모의투자 (시즌2 · 시스템 4)
  *  - 주간 시즌(KST 월 00:00 ~ 일 24:00), 시작 시드 1,000만 PT. 종목: 업비트 KRW 마켓 BTC·ETH·SOL·DOGE·XRP
- *  - 시세 캐시 5초 이하 (오래된 가격으로 사는 꼼수 방지). 수수료 0.05%, 같은 종목 재매매 30초 쿨다운
- *  - 주간 정산(게으르게): 지난 시즌이 끝났고 정산 기록이 없으면 → 시즌 마지막 1분봉 종가로 평가 → 그 주 거래한 멤버 중 1~3위 가챠권 3/2/1장
+ *  - 시세는 5분마다(KST :00 :05 …) 갱신된 값으로 표시·체결 (12-05 사용자 결정). 수수료 0.05%, 같은 종목 재매매 30초 쿨다운
+ *  - 매수(롱)·매도에 더해 공매도(숏, 1배): 증거금 = 주문 금액, 평가액 = 2×진입금액 − 수량×현재가 (최소 0, 최대 손실 = 증거금)
+ *  - 주간 정산(게으르게): 지난 시즌이 끝났고 정산 기록이 없으면 → 시즌 마지막 1분봉 종가로 평가 → 그 주 거래한 멤버 중 1~3위 가챠권 10/5/3장
  */
 import { NextRequest } from 'next/server';
 import type { Db } from 'mongodb';
@@ -17,15 +18,17 @@ type Sym = (typeof SYMBOLS)[number];
 const SEED = 10_000_000;
 const FEE = 0.0005;
 const COOLDOWN_MS = 30_000;
-const PRICE_TTL_MS = 5_000;
-const REWARDS = [3, 2, 1];
+const PRICE_PERIOD_MS = 5 * 60_000; // 시세 갱신 주기
+const REWARDS = [10, 5, 3]; // 12-05: 1·2·3위 가챠권 10·5·3장
 
 interface Price { price: number; change: number; at: number }
-const g = globalThis as unknown as { __aialPrices?: { at: number; data: Record<string, Price>; pending: Promise<Record<string, Price>> | null } };
+const g = globalThis as unknown as { __aialPrices5m?: { slot: number; data: Record<string, Price>; pending: Promise<Record<string, Price>> | null } };
+const priceSlot = (t: number) => Math.floor(t / PRICE_PERIOD_MS);
 
-async function getPrices(maxAge = PRICE_TTL_MS): Promise<Record<string, Price>> {
-  const c = (g.__aialPrices = g.__aialPrices || { at: 0, data: {}, pending: null });
-  if (Date.now() - c.at < maxAge && Object.keys(c.data).length) return c.data;
+/** 5분 구간마다 한 번만 업비트 시세를 받아 그 구간 동안 그대로 쓴다 */
+async function getPrices(): Promise<Record<string, Price>> {
+  const c = (g.__aialPrices5m = g.__aialPrices5m || { slot: -1, data: {}, pending: null });
+  if (c.slot === priceSlot(Date.now()) && Object.keys(c.data).length) return c.data;
   if (c.pending) return c.pending;
   c.pending = (async () => {
     try {
@@ -36,7 +39,7 @@ async function getPrices(maxAge = PRICE_TTL_MS): Promise<Record<string, Price>> 
       for (const d of arr) data[String(d.market).replace('KRW-', '')] = { price: Number(d.trade_price), change: Number(d.signed_change_rate) * 100, at: now };
       if (SYMBOLS.every((s) => data[s]?.price > 0)) {
         c.data = data;
-        c.at = now;
+        c.slot = priceSlot(now);
       }
     } catch (e) {
       console.warn('upbit price fetch failed', e);
@@ -66,8 +69,11 @@ async function getCloseAt(endMs: number): Promise<Record<string, number> | null>
   return out;
 }
 
+/** 숏 포지션 평가액: 증거금(=진입금액) + 손익(진입금액 − 수량×현재가), 0 미만이면 0 (청산) */
+const shortValue = (sh: any, price: number) => Math.max(0, 2 * (Number(sh?.cost) || 0) - (Number(sh?.qty) || 0) * price);
 const valueOf = (pf: any, px: (s: string) => number) =>
-  (Number(pf?.cash) || 0) + SYMBOLS.reduce((a, s) => a + (Number(pf?.holdings?.[s]?.qty) || 0) * px(s), 0);
+  (Number(pf?.cash) || 0) +
+  SYMBOLS.reduce((a, s) => a + (Number(pf?.holdings?.[s]?.qty) || 0) * px(s) + shortValue(pf?.shorts?.[s], px(s)), 0);
 
 async function settlePrevSeason(db: Db, now: number) {
   const thisStart = kstWeekStart(now);
@@ -126,7 +132,8 @@ export async function GET(request: NextRequest) {
     .map((r) => ({ ...r, pct: Math.round((r.value / SEED - 1) * 10000) / 100 }));
   // 리더보드용 평가액 기록 (가볍게, 실패 무시)
   for (const r of ranking) db.collection('mock_portfolios').updateOne({ _id: `${seasonId}__${r.member}` as any }, { $set: { lastValue: r.value } }).catch(() => {});
-  const mine = isMemberName(member) ? ((all as any[]).find((p) => p.member === member) || { cash: SEED, holdings: {}, tradeCount: 0 }) : null;
+  const mine = isMemberName(member) ? ((all as any[]).find((p) => p.member === member) || { cash: SEED, holdings: {}, shorts: {}, tradeCount: 0 }) : null;
+  const pAt = Math.max(0, ...SYMBOLS.map((s) => prices[s]?.at || 0));
   return jsonNoStore({
     success: true,
     serverNow: now,
@@ -138,6 +145,9 @@ export async function GET(request: NextRequest) {
     cooldownMs: COOLDOWN_MS,
     symbols: SYMBOLS,
     prices,
+    priceAt: pAt || null,
+    nextPriceAt: (priceSlot(now) + 1) * PRICE_PERIOD_MS,
+    pricePeriodMs: PRICE_PERIOD_MS,
     ranking,
     lastSeason: last[0] ? { seasonId: (last[0] as any).seasonId, ranking: (last[0] as any).ranking } : null,
     portfolio: mine
@@ -151,6 +161,13 @@ export async function GET(request: NextRequest) {
             cost: Math.round(mine.holdings[s].cost || 0),
             value: Math.round(mine.holdings[s].qty * px(s)),
             lastAt: mine.holdings[s].lastAt || 0,
+          })),
+          shorts: SYMBOLS.filter((s) => (mine.shorts?.[s]?.qty || 0) > 0).map((s) => ({
+            symbol: s,
+            qty: mine.shorts[s].qty,
+            cost: Math.round(mine.shorts[s].cost || 0),
+            value: Math.round(shortValue(mine.shorts[s], px(s))),
+            lastAt: mine.shorts[s].lastAt || 0,
           })),
         }
       : null,
@@ -167,22 +184,24 @@ export async function POST(request: NextRequest) {
   if (await arcadeSuspended(db, 'trade')) return jsonNoStore({ success: false, message: '모의투자는 점검 중입니다.' }, 423);
   const { member } = auth;
   const sym = String(body?.symbol || '') as Sym;
-  const side = body?.side === 'SELL' ? 'SELL' : body?.side === 'BUY' ? 'BUY' : null;
+  const side = (['BUY', 'SELL', 'SHORT', 'COVER'] as const).find((x) => x === body?.side) || null;
   if (!SYMBOLS.includes(sym) || !side) return jsonNoStore({ success: false, message: '주문을 다시 확인해주세요.' }, 400);
   const now = Date.now();
   const seasonId = kstWeekId(now);
   const prices = await getPrices();
   const p = prices[sym];
-  if (!p || now - p.at > 15_000) return jsonNoStore({ success: false, message: '시세를 불러오지 못했어요. 잠시 후 다시 시도하세요.' }, 503);
+  if (!p || now - p.at > PRICE_PERIOD_MS + 60_000) return jsonNoStore({ success: false, message: '시세를 불러오지 못했어요. 잠시 후 다시 시도하세요.' }, 503);
   const pf = await getPortfolio(db, seasonId, member);
-  const h = pf.holdings?.[sym] || { qty: 0, cost: 0, lastAt: 0 };
+  const book = side === 'SHORT' || side === 'COVER' ? 'shorts' : 'holdings';
+  const h = pf[book]?.[sym] || { qty: 0, cost: 0, lastAt: 0 };
   if (now - (h.lastAt || 0) < COOLDOWN_MS) {
     return jsonNoStore({ success: false, message: `${sym} 는 ${Math.ceil((COOLDOWN_MS - (now - h.lastAt)) / 1000)}초 뒤에 다시 거래할 수 있어요.` }, 429);
   }
   const _id = `${seasonId}__${member}`;
-  const cooldownFilter = { $or: [{ [`holdings.${sym}.lastAt`]: { $exists: false } }, { [`holdings.${sym}.lastAt`]: { $lte: now - COOLDOWN_MS } }] };
+  const cooldownFilter = { $or: [{ [`${book}.${sym}.lastAt`]: { $exists: false } }, { [`${book}.${sym}.lastAt`]: { $lte: now - COOLDOWN_MS } }] };
   let qty = 0, total = 0, fee = 0;
-  if (side === 'BUY') {
+  if (side === 'BUY' || side === 'SHORT') {
+    // 매수(롱) / 공매도 진입(숏): 주문 금액만큼 현금을 쓰고(숏은 증거금), 수수료 뺀 금액만큼 수량
     const krw = Math.floor(Number(body?.krw));
     if (!(krw >= 5000)) return jsonNoStore({ success: false, message: '5,000 PT 이상부터 살 수 있어요.' }, 400);
     fee = Math.ceil(krw * FEE);
@@ -192,20 +211,21 @@ export async function POST(request: NextRequest) {
     total = krw;
     const r = await db.collection('mock_portfolios').updateOne(
       { _id: _id as any, cash: { $gte: krw }, ...cooldownFilter },
-      { $inc: { cash: -krw, [`holdings.${sym}.qty`]: qty, [`holdings.${sym}.cost`]: spend, tradeCount: 1 }, $set: { [`holdings.${sym}.lastAt`]: now, updatedAt: now } }
+      { $inc: { cash: -krw, [`${book}.${sym}.qty`]: qty, [`${book}.${sym}.cost`]: spend, tradeCount: 1 }, $set: { [`${book}.${sym}.lastAt`]: now, updatedAt: now } }
     );
     if (!r.modifiedCount) return jsonNoStore({ success: false, message: '현금이 부족하거나 방금 거래했어요.' }, 409);
   } else {
     const want = Number(body?.qty);
     qty = Math.min(h.qty, Math.floor(want * 1e8) / 1e8);
-    if (!(qty > 0)) return jsonNoStore({ success: false, message: '팔 수량이 없어요.' }, 400);
-    const gross = qty * p.price;
-    fee = Math.ceil(gross * FEE);
-    total = Math.floor(gross - fee);
+    if (!(qty > 0)) return jsonNoStore({ success: false, message: side === 'COVER' ? '정리할 숏 수량이 없어요.' : '팔 수량이 없어요.' }, 400);
     const costPart = h.qty > 0 ? (h.cost || 0) * (qty / h.qty) : 0;
+    const notional = qty * p.price;
+    fee = Math.ceil(notional * FEE);
+    // 매도: 수량×현재가 − 수수료 / 숏 정리: 증거금 + (진입금액 − 수량×현재가) − 수수료 (최소 0)
+    total = side === 'COVER' ? Math.max(0, Math.floor(2 * costPart - notional - fee)) : Math.floor(notional - fee);
     const r = await db.collection('mock_portfolios').updateOne(
-      { _id: _id as any, [`holdings.${sym}.qty`]: h.qty, ...cooldownFilter }, // 읽은 수량 그대로일 때만 (동시 주문 방지)
-      { $inc: { cash: total, [`holdings.${sym}.qty`]: -qty, [`holdings.${sym}.cost`]: -costPart, tradeCount: 1 }, $set: { [`holdings.${sym}.lastAt`]: now, updatedAt: now } }
+      { _id: _id as any, [`${book}.${sym}.qty`]: h.qty, ...cooldownFilter }, // 읽은 수량 그대로일 때만 (동시 주문 방지)
+      { $inc: { cash: total, [`${book}.${sym}.qty`]: -qty, [`${book}.${sym}.cost`]: -costPart, tradeCount: 1 }, $set: { [`${book}.${sym}.lastAt`]: now, updatedAt: now } }
     );
     if (!r.modifiedCount) return jsonNoStore({ success: false, message: '방금 다른 주문이 처리됐어요. 다시 시도하세요.' }, 409);
   }

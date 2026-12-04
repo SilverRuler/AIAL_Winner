@@ -6,6 +6,7 @@ import {
   getGachaMachineOps,
   getPachinkoLock,
   getTelegramConfig,
+  kstDateString,
   recordGachaLog,
   releaseDailyQuota,
   releasePachinkoLock,
@@ -65,6 +66,18 @@ function rollJackpotSymbol() {
   }
   return null;
 }
+
+// 2026-12-04: 발사 후 미처리(pending) 구슬은 발사한 당일(KST)에만 릴 판정에 쓸 수 있다.
+// 날짜가 바뀌면 0으로 비워, 며칠치 발사분을 쌓아뒀다가 한 번에 스핀하는 우회를 막는다.
+async function expireStalePendingLaunches(db: any, member: string, now: number) {
+  const today = kstDateString(now);
+  await db.collection('gacha_tickets').updateOne(
+    { _id: member as any, pachinkoPendingDate: { $ne: today } },
+    { $set: { pachinkoPendingLaunches: 0, pachinkoPendingDate: today } }
+  );
+}
+// 2026-12-04: 릴 판정(spin) 자체도 하루 횟수 제한 (발사 한도와 동일)
+const PACHINKO_DAILY_SPIN_LIMIT = PACHINKO_DAILY_LAUNCH_LIMIT;
 
 function makeTurnId(now: number) {
   return `pklock_${now}_${Math.random().toString(36).substring(2, 8)}`;
@@ -196,6 +209,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      await expireStalePendingLaunches(db, member, now);
       const res = (await db.collection('gacha_tickets').findOneAndUpdate(
         { _id: member as any, pachinkoBalls: { $gte: 1 } },
         { $inc: { pachinkoBalls: -1, pachinkoPendingLaunches: 1 }, $set: { updatedAt: now } },
@@ -294,6 +308,14 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      const spinQuota = await tryConsumeDailyQuota(db, member, 'pachinko_spins', 1, PACHINKO_DAILY_SPIN_LIMIT, now);
+      if (!spinQuota.allowed) {
+        return NextResponse.json(
+          { success: false, message: `오늘 릴 판정 횟수(하루 ${PACHINKO_DAILY_SPIN_LIMIT}회)를 모두 사용했습니다. 내일 다시 도전해주세요!` },
+          { status: 429 }
+        );
+      }
+      await expireStalePendingLaunches(db, member, now);
       // "발사된 구슬" 중 아직 처리되지 않은 것 하나를 소모 — launch 없이 spin만 반복 호출하는 위조 차단
       const consumeRes = (await db.collection('gacha_tickets').findOneAndUpdate(
         { _id: member as any, pachinkoPendingLaunches: { $gte: 1 } },
@@ -301,6 +323,7 @@ export async function POST(request: NextRequest) {
         { returnDocument: 'after' }
       )) as any;
       if (!consumeRes) {
+        await releaseDailyQuota(db, member, 'pachinko_spins', 1, now);
         return NextResponse.json(
           { success: false, message: '처리할 발사 기록이 없습니다. 먼저 구슬을 발사해주세요.' },
           { status: 400 }

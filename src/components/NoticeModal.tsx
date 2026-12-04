@@ -53,7 +53,7 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
             <div className="p-4 space-y-2.5 leading-relaxed font-medium">
               <p className="flex items-start gap-2">
                 <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span>그동안 점수가 <strong className="text-white">88점 부근에서 잘 넘어가지 않던</strong> 문제가 있어 AI 평가 기준을 완화했습니다.</span>
+                <span>그동안 점수가 <strong className="text-white">88점 부근에서 잘 넘어가지 않던</strong> 문제가 있어 AI 평가 기준을 완화했습니다(261204: 이전의 평가 방식으로 회귀하고 88점 벽만 뚫음)</span>
               </p>
               <p className="flex items-start gap-2">
                 <Trophy className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />

@@ -10,6 +10,8 @@
 import { NextRequest } from 'next/server';
 import type { Db } from 'mongodb';
 import { getDatabase } from '@/lib/mongodb';
+import { isAdminAuthorized } from '@/lib/gachaServer';
+import { isClaimedBy, isValidClientId } from '@/lib/memberClaim';
 import { grantGachaTickets, recordGachaLog } from '@/lib/gachaServer';
 import { addDays, announce, arcadeAuth, arcadeSuspended, isMemberName, jsonNoStore, kstDate, kstToEpoch, spendTickets, getTicketBalance } from '@/lib/arcade';
 
@@ -91,7 +93,8 @@ function upcoming(now: number) {
 
 /** 지난 라운드 (마감된 것 전부, 최신순) — ?history=1&page=0&size=3&mine=1 (2026-12-05) */
 const HISTORY_PAGE = 8;
-async function history(db: Db, now: number, member: string, page: number, mine: boolean, size = HISTORY_PAGE) {
+// 12-05: 누가 누구를 골랐는지는 비공개 ('??'). 관리자만 전부, 본인은 이 기기가 잡고 있는 멤버일 때만 자기 것
+async function history(db: Db, now: number, member: string, page: number, mine: boolean, size = HISTORY_PAGE, admin = false, self = '') {
   const upcomingIds = new Set(upcoming(now).map((o) => roundId(o.date, o.slot)));
   let rounds = ((await db.collection('prediction_rounds').find({}, { projection: { _id: 0 } }).toArray()) as any[]).filter((r) => !upcomingIds.has(r.id));
   if (mine) {
@@ -133,7 +136,7 @@ async function history(db: Db, now: number, member: string, page: number, mine: 
       bettors: rb.length,
       byChoice,
       byChoiceCount,
-      bets: rb.map((b) => ({ member: b.member, choice: b.choice, amount: b.amount, settled: !!b.settled, payout: b.payout || 0, hit: !!b.hit, refunded: !!b.refunded })),
+      bets: rb.map((b) => ({ member: b.member, choice: admin || (self && b.member === self) ? b.choice : '??', amount: b.amount, settled: !!b.settled, payout: b.payout || 0, hit: !!b.hit, refunded: !!b.refunded })),
     };
   });
   return { total, page, pageSize: size, items };
@@ -145,17 +148,21 @@ export async function GET(request: NextRequest) {
   const now = Date.now();
   await settleDue(db, now).catch((e) => console.warn('prediction settle failed', e));
   const member = new URL(request.url).searchParams.get('member') || '';
+  const cid = new URL(request.url).searchParams.get('cid') || '';
+  const admin = isAdminAuthorized(request);
+  // 내 예측(고른 후보)은 이 기기가 그 멤버를 잡고 있을 때만 (?member= 만으로 남의 예측을 못 보게)
+  const self = isMemberName(member) && (admin || (isValidClientId(cid) && isClaimedBy(member, cid))) ? member : '';
   const sp = new URL(request.url).searchParams;
   if (sp.get('history')) {
-    const h = await history(db, now, member, Math.max(0, Math.floor(Number(sp.get('page')) || 0)), sp.get('mine') === '1' && isMemberName(member), Math.min(20, Math.max(1, Math.floor(Number(sp.get('size')) || HISTORY_PAGE))));
-    return jsonNoStore({ success: true, serverNow: now, ...h });
+    const h = await history(db, now, member, Math.max(0, Math.floor(Number(sp.get('page')) || 0)), sp.get('mine') === '1' && isMemberName(member), Math.min(20, Math.max(1, Math.floor(Number(sp.get('size')) || HISTORY_PAGE))), admin, self);
+    return jsonNoStore({ success: true, serverNow: now, admin, ...h });
   }
   const open = upcoming(now);
   const ids = open.map((o) => roundId(o.date, o.slot));
   const [bets, recentRounds, myBets, suspended, tickets] = await Promise.all([
     db.collection('prediction_bets').find({ roundId: { $in: ids } }, { projection: { _id: 0, roundId: 1, member: 1, choice: 1, amount: 1 } }).toArray(),
     db.collection('prediction_rounds').find({ status: { $in: ['settled', 'refunded'] } }).sort({ settledAt: -1 }).limit(6).toArray(),
-    isMemberName(member) ? db.collection('prediction_bets').find({ member }).sort({ createdAt: -1 }).limit(10).toArray() : [],
+    self ? db.collection('prediction_bets').find({ member: self }).sort({ createdAt: -1 }).limit(10).toArray() : [],
     arcadeSuspended(db, 'predict'),
     isMemberName(member) ? getTicketBalance(db, member) : 0,
   ]);
@@ -169,7 +176,7 @@ export async function GET(request: NextRequest) {
       byChoice[b.choice] = (byChoice[b.choice] || 0) + b.amount;
       byChoiceCount[b.choice] = (byChoiceCount[b.choice] || 0) + 1;
     }
-    return { id, date: o.date, slot: o.slot, closesAt: o.closesAt, pool, bettors: rb.length, byChoice, byChoiceCount, myBet: rb.find((b) => b.member === member) || null };
+    return { id, date: o.date, slot: o.slot, closesAt: o.closesAt, pool, bettors: rb.length, byChoice, byChoiceCount, myBet: (self && rb.find((b) => b.member === self)) || null, iBet: !!member && rb.some((b) => b.member === member) };
   });
   return jsonNoStore({
     success: true,

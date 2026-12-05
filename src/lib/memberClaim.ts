@@ -27,6 +27,13 @@ export function claimMember(member: string, cid: string, now = Date.now()): { ok
   return { ok: true };
 }
 
+/** 읽기 전용: 이 cid 가 지금 이 멤버를 잡고 있나 (잡기·갱신 안 함) */
+export function isClaimedBy(member: string, cid: string, now = Date.now()): boolean {
+  prune(now);
+  const cur = claims().get(member);
+  return !!cur && cur.cid === cid;
+}
+
 export function releaseMember(member: string, cid: string) {
   const cur = claims().get(member);
   if (cur && cur.cid === cid) claims().delete(member);

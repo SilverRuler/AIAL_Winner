@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { randomBytes, randomInt } from 'crypto';
+const rnd = (a: number, b: number) => a + (randomInt(0, 1 << 30) / (1 << 30)) * (b - a);
 import { getDatabase } from '@/lib/mongodb';
 import { arcadeAuth, isMemberName, jsonNoStore } from '@/lib/arcade';
 import { newPlayId, saveGameReplay } from '@/lib/gachaReplay';
@@ -17,37 +18,43 @@ import {
 /**
  * 🎯 다트 카운트업 (2026-12-06)
  *  - 가챠권 1장 = 다트 3발. 하루 5판.
- *  - 화면은 흔들리는 조준점의 "던진 순간 위치"(보드 반지름 = 1)만 보낸다.
- *    서버가 손떨림(가우스 분산 σ=0.11)을 더해 실제 꽂힌 자리·점수를 정한다 → 조준값을 조작해도 기댓값이 1장을 넘지 못한다.
- *    (완벽 조준 T20 기준 기댓값 ≈ 0.7장, 사람 손 기준 0.3~0.5장)
- *  - 3발 합계로 보상: 150↑ 15장 · 120↑ 5장 · 100↑ 3장 · 85↑ 2장 · 70↑ 1장
+ *  - 12-06(2차): 손떨림 없음. 다트판이 돌면서(초당 45~75°) 중심도 천천히 떠다닌다(반지름의 0.2).
+ *    서버가 판 움직임(시작 시각·속도·위상)을 정하고, 던진 시각(서버 기준, 지연 0.35초까지 인정)의 판 위치로
+ *    조준점을 판 좌표로 바꿔 점수를 계산한다. 다트는 조준한 자리에 그대로 꽂힌다.
+ *  - 3발 합계로 보상: 150↑ 10장 · 130↑ 5장 · 110↑ 3장 · 90↑ 2장 · 70↑ 1장
+ *    (판이 돌아 트리플·더블 숫자를 고를 수 없음 → 보통 손 기준 기댓값 0.4~0.9장)
  */
 const DARTS_DAILY_LIMIT = 5;
-const SCATTER = 0.11;
 const SEG = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 const R_MM = 170;
 export const dynamic = 'force-dynamic';
 const TIERS: [number, number][] = [
-  [150, 15],
-  [120, 5],
-  [100, 3],
-  [85, 2],
+  [150, 10],
+  [130, 5],
+  [110, 3],
+  [90, 2],
   [70, 1],
 ];
+/** 판 움직임 — 웹(DartsStage.tsx)과 같은 식 */
+type Spin = { th0: number; w: number; ph: number };
+function boardAt(sp: Spin, t: number) {
+  const cx = 0.2 * Math.sin((2 * Math.PI * t) / 3400 + sp.ph);
+  const cy = 0.14 * Math.sin((2 * Math.PI * t) / 2600);
+  const th = ((sp.th0 + (sp.w * t) / 1000) * Math.PI) / 180;
+  return { cx, cy, th };
+}
+function toLocal(sp: Spin, t: number, x: number, y: number) {
+  const b = boardAt(sp, t);
+  const dx = x - b.cx, dy = y - b.cy, c = Math.cos(b.th), s = Math.sin(b.th);
+  return { lx: dx * c - dy * s, ly: dx * s + dy * c };
+}
 
-type Hit = { x: number; y: number; ax: number; ay: number; score: number; label: string };
-type Round = { id: string; member: string; throws: Hit[]; createdAt: number; expiresAt: number };
+type Hit = { x: number; y: number; lx: number; ly: number; t: number; score: number; label: string };
+type Round = { id: string; member: string; throws: Hit[]; createdAt: number; expiresAt: number; t0: number; spin: Spin };
 const g = globalThis as unknown as { __aialDarts?: Map<string, Round> };
 const rounds: Map<string, Round> = g.__aialDarts || (g.__aialDarts = new Map());
 function sweep(now: number) {
   for (const [k, r] of rounds) if (r.expiresAt < now) rounds.delete(k);
-}
-
-function gauss(): number {
-  // crypto 기반 Box-Muller
-  const u = (randomInt(1, 1 << 30) / (1 << 30));
-  const v = (randomInt(0, 1 << 30) / (1 << 30));
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }
 
 function scoreAt(x: number, y: number): { score: number; label: string } {
@@ -89,7 +96,7 @@ export async function POST(request: NextRequest) {
       const ops = await getGachaMachineOps(db);
       if (ops.suspended) return jsonNoStore({ success: false, suspended: true, message: '현재 가챠 전체가 운영 중단(점검중) 상태입니다.' }, 503);
       if ((ops.suspendedMinigames || []).includes('darts' as any)) return jsonNoStore({ success: false, suspended: true, message: '다트는 현재 운영 중단(점검중) 상태입니다.' }, 503);
-      for (const r of rounds.values()) if (r.member === member && r.throws.length < 3) return jsonNoStore({ success: true, resumed: true, roundId: r.id, throws: r.throws.map(pub) });
+      for (const r of rounds.values()) if (r.member === member && r.throws.length < 3) return jsonNoStore({ success: true, resumed: true, roundId: r.id, t0: r.t0, spin: r.spin, now, throws: r.throws.map(pub) });
       const quota = await tryConsumeDailyQuota(db, member, 'darts_plays', 1, DARTS_DAILY_LIMIT, now);
       if (!quota.allowed) return jsonNoStore({ success: false, message: `오늘 다트(하루 ${DARTS_DAILY_LIMIT}판)를 모두 했어요. 내일 다시 도전해 주세요!` }, 429);
       const t = await db.collection('gacha_tickets').findOneAndUpdate(
@@ -102,21 +109,29 @@ export async function POST(request: NextRequest) {
         return jsonNoStore({ success: false, message: `${member}님의 가챠권이 부족해요.` }, 400);
       }
       const id = `dart_${now}_${randomBytes(3).toString('hex')}`;
-      rounds.set(id, { id, member, throws: [], createdAt: now, expiresAt: now + 30 * 60 * 1000 });
-      return jsonNoStore({ success: true, roundId: id, throws: [], dailyQuota: { used: quota.usedAfter, limit: DARTS_DAILY_LIMIT }, ticketsByMember: await getAllMemberTicketBalances(db) });
+      const spin: Spin = { th0: rnd(0, 360), w: (randomInt(0, 2) ? 1 : -1) * rnd(45, 75), ph: rnd(0, Math.PI * 2) };
+      const t0 = Date.now();
+      rounds.set(id, { id, member, throws: [], createdAt: now, expiresAt: now + 30 * 60 * 1000, t0, spin });
+      return jsonNoStore({ success: true, roundId: id, t0, spin, now: Date.now(), throws: [], dailyQuota: { used: quota.usedAfter, limit: DARTS_DAILY_LIMIT }, ticketsByMember: await getAllMemberTicketBalances(db) });
     }
 
     if (action === 'throw') {
       const r = rounds.get(String(body?.roundId || ''));
       if (!r || r.member !== member) return jsonNoStore({ success: false, message: '게임이 만료됐어요. 다시 시작해 주세요.' }, 400);
       if (r.throws.length >= 3) return jsonNoStore({ success: false, message: '이미 3발을 모두 던졌어요.' }, 400);
-      let ax = Number(body?.x), ay = Number(body?.y);
-      if (!Number.isFinite(ax) || !Number.isFinite(ay)) return jsonNoStore({ success: false, message: '잘못된 조준값' }, 400);
-      const d = Math.hypot(ax, ay);
-      if (d > 1.15) { ax = (ax / d) * 1.15; ay = (ay / d) * 1.15; }
-      const x = ax + gauss() * SCATTER, y = ay + gauss() * SCATTER;
-      const s = scoreAt(x, y);
-      const hit: Hit = { x: r4(x), y: r4(y), ax: r4(ax), ay: r4(ay), ...s };
+      let x = Number(body?.x), y = Number(body?.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return jsonNoStore({ success: false, message: '잘못된 조준값' }, 400);
+      const d = Math.hypot(x, y);
+      if (d > 1.6) { x = (x / d) * 1.6; y = (y / d) * 1.6; }
+      // 던진 시각: 화면이 보낸 값을 쓰되 서버 기준 [지금-0.35초, 지금] 안으로, 이전 발보다 뒤로
+      const el = Date.now() - r.t0;
+      const prevT = r.throws.length ? r.throws[r.throws.length - 1].t : 0;
+      let t = Number(body?.t);
+      if (!Number.isFinite(t)) t = el - 120;
+      t = Math.max(prevT, Math.min(el, Math.max(el - 350, t)));
+      const { lx, ly } = toLocal(r.spin, t, x, y);
+      const s = scoreAt(lx, ly);
+      const hit: Hit = { x: r4(x), y: r4(y), lx: r4(lx), ly: r4(ly), t: Math.round(t), ...s };
       r.throws.push(hit);
       r.expiresAt = now + 30 * 60 * 1000;
       const total = r.throws.reduce((a, b) => a + b.score, 0);
@@ -139,7 +154,7 @@ export async function POST(request: NextRequest) {
         won: reward > 0,
         member,
         boxLabel: reward > 0 ? `다트 ${total}점 · 가챠권 +${reward}장` : `다트 ${total}점`,
-        data: { throws: r.throws.map(pub), total, reward },
+        data: { throws: r.throws.map(pub), spin: r.spin, total, reward },
         now,
       }).catch((e) => console.warn('darts replay', e?.message));
       if (reward >= 3) {
@@ -171,5 +186,5 @@ export async function POST(request: NextRequest) {
   }
 }
 function pub(h: Hit) {
-  return { x: h.x, y: h.y, ax: h.ax, ay: h.ay, score: h.score, label: h.label };
+  return { x: h.x, y: h.y, lx: h.lx, ly: h.ly, t: h.t, score: h.score, label: h.label };
 }

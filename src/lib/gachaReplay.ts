@@ -177,7 +177,7 @@ export async function savePlayReplay(
  *  - 저장 방식은 크레인과 같다: 본문은 리플레이 저장소(꽝 30일), 목록은 gacha_plays(game 필드), 당첨이면 gacha_wins 에 hasReplay.
  *  - 응답을 늦추지 않게 라우트에서는 기다리지 않고 부른다.
  */
-export const GAME_REPLAY_INDEX: Record<string, number> = { capsule: 14, medal: 17, slot: 18, janken: 19, pachinko: 20, roulette: 21, holdem: 22, holdem_table: 23 };
+export const GAME_REPLAY_INDEX: Record<string, number> = { capsule: 14, medal: 17, slot: 18, janken: 19, pachinko: 20, roulette: 21, holdem: 22, holdem_table: 23, darts: 24 };
 export async function saveGameReplay(
   db: Db,
   a: { id: string; game: string; won: boolean; member: string; boxLabel: string; rarity?: string; data: Record<string, unknown>; frames?: unknown[]; now: number; winIds?: string[]; machineIndex?: number }

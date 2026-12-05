@@ -43,6 +43,7 @@ export type GachaLogType =
   | 'capsule'
   | 'slot'
   | 'janken'
+  | 'darts'
   | 'pachinko'
   | 'roulette'
   | 'medal'
@@ -233,8 +234,8 @@ export interface GachaMachineOps {
   updatedBy?: string;
 }
 
-export type GachaMinigameKey = 'slot' | 'janken' | 'pachinko' | 'roulette' | 'medal' | 'daily_roulette' | 'ladder' | 'predict' | 'trade' | 'holdem';
-export const GACHA_MINIGAME_KEYS: GachaMinigameKey[] = ['slot', 'janken', 'pachinko', 'roulette', 'medal', 'daily_roulette', 'ladder', 'predict', 'trade', 'holdem'];
+export type GachaMinigameKey = 'slot' | 'janken' | 'pachinko' | 'roulette' | 'medal' | 'daily_roulette' | 'ladder' | 'predict' | 'trade' | 'holdem' | 'darts';
+export const GACHA_MINIGAME_KEYS: GachaMinigameKey[] = ['slot', 'janken', 'pachinko', 'roulette', 'medal', 'daily_roulette', 'ladder', 'predict', 'trade', 'holdem', 'darts'];
 export const GACHA_MINIGAME_LABELS: Record<GachaMinigameKey, string> = {
   slot: '777 슬롯머신',
   janken: '짱켄맨',
@@ -246,6 +247,7 @@ export const GACHA_MINIGAME_LABELS: Record<GachaMinigameKey, string> = {
   predict: '식사배틀 예측',
   trade: '모의투자',
   holdem: '얼티밋 홀덤',
+  darts: '다트',
 };
 
 const gOpsCache = globalThis as unknown as {

@@ -14,7 +14,7 @@ import { arcadeAuth, isMemberName, jsonNoStore } from '@/lib/arcade';
 
 export const dynamic = 'force-dynamic';
 
-const TARGET = 7;
+const TARGET = 3;
 const INVITE_MS = 30_000;
 const IDLE_FORFEIT_MS = 10_000;
 

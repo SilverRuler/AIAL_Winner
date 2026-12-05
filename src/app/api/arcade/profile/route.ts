@@ -52,7 +52,7 @@ export const ACHIEVEMENTS: { id: string; label: string; desc: string; goal: (s: 
 ];
 
 /** gacha_wins 한 건 → 도감 칸 키 */
-function winKey(w: any): string | null {
+export function winKey(w: any): string | null {
   const b = String(w.boxId || '');
   const m = b.match(/^box_s(\d+)_/);
   if (m) return `m${Number(m[1])}`;

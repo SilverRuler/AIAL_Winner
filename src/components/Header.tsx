@@ -305,11 +305,11 @@ export const Header: React.FC<HeaderProps> = ({
                 window.location.href = `https://mini.silverruler.xyz${qs}`;
               }}
               className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-fuchsia-500/20 to-pink-600/25 border border-fuchsia-400/60 text-fuchsia-200 hover:text-white hover:from-fuchsia-500/35 hover:to-pink-600/40 transition-all text-[11px] sm:text-sm font-black shrink-0 shadow-sm shadow-fuchsia-900/40 cursor-pointer"
-              title="실시간 눈치 미니게임 (매일 14:00~14:03 · 단독 우승 시 가챠권 +5장)"
+              title="타임어택 · 실시간 눈치 게임 (매일 14:00~14:03 · 단독 우승 시 가챠권 +5장)"
             >
               <Dices className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-fuchsia-300" />
-              <span className="sm:hidden">미니</span>
-              <span className="hidden sm:inline">미니게임</span>
+              <span className="sm:hidden">타임</span>
+              <span className="hidden sm:inline">타임어택</span>
             </button>
 
             {/* 6) UFO 가챠게임 버튼 (서버 설정에 따라 4000 Jolt / 4100 Rapier 즉시 스위칭 리다이렉션) */}

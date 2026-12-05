@@ -878,7 +878,8 @@ export default function Home() {
     });
     setSelectedDate(newMeal.date);
     setSelectedSlot(newMeal.slot);
-    if (typeof window !== 'undefined') {
+    // 12-06: 다른 사람 식사를 대신 등록해도 이 기기의 "내 멤버"가 바뀌지 않게, 비어 있을 때만 기억
+    if (typeof window !== 'undefined' && !localStorage.getItem('aial_gacha_member')) {
       localStorage.setItem('aial_gacha_member', newMeal.member);
     }
     if (gachaTicketGranted) {

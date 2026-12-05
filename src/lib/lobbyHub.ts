@@ -13,6 +13,10 @@ export interface LobbyChat {
   member: string;
   text: string;
   ts: number;
+  /** 12-05: 로비에서 게임 중인 사람 앞에서 말 걸기 → 그 사람 게임 화면 왼쪽 위에도 표시 */
+  to?: string;
+  /** 12-05: 관리자 "/전체 ..." → 모든 화면(로비·게임) 왼쪽 위에 표시 */
+  broadcast?: boolean;
 }
 const POS_TTL_MS = 30_000;
 const CHAT_MAX = 80;
@@ -53,11 +57,13 @@ export function cleanChatText(raw: unknown): string {
     .slice(0, 80);
 }
 
-export function addLobbyChat(member: string, text: string, now = Date.now(), system = false): LobbyChat | null {
+export function addLobbyChat(member: string, text: string, now = Date.now(), system = false, extra: { to?: string; broadcast?: boolean } = {}): LobbyChat | null {
   const h = hub();
   if (!system && now - (h.gate.get(member) || 0) < CHAT_GAP_MS) return null;
   h.gate.set(member, now);
-  const msg = { id: `lc_${now}_${Math.random().toString(36).slice(2, 7)}`, member, text, ts: now };
+  const msg: LobbyChat = { id: `lc_${now}_${Math.random().toString(36).slice(2, 7)}`, member, text, ts: now };
+  if (extra.to) msg.to = extra.to;
+  if (extra.broadcast) msg.broadcast = true;
   h.chat.push(msg);
   while (h.chat.length > CHAT_MAX || (h.chat.length && now - h.chat[0].ts > CHAT_KEEP_MS)) h.chat.shift();
   return msg;

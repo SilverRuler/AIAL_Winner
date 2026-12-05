@@ -6,12 +6,14 @@ import { addLobbyChat, cleanChatText, getLobbyChat, getLobbyPositions, setLobbyP
 
 export const dynamic = "force-dynamic";
 
-/** GET ?since=<ts> → 로비 위치 + since 이후 채팅 */
+/** GET ?since=<ts>[&lite=1] → 로비 위치 + since 이후 채팅 (lite: 게임 화면용 — 위치 생략) */
 export async function GET(request: NextRequest) {
-  const since = Number(new URL(request.url).searchParams.get("since")) || 0;
+  const sp = new URL(request.url).searchParams;
+  const since = Number(sp.get("since")) || 0;
+  const lite = sp.get("lite") === "1";
   const now = Date.now();
   return NextResponse.json(
-    { success: true, serverNow: now, positions: getLobbyPositions(now), chat: getLobbyChat(since, now) },
+    { success: true, serverNow: now, positions: lite ? [] : getLobbyPositions(now), chat: getLobbyChat(since, now) },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
@@ -35,9 +37,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true });
   }
   if (body?.action === "chat") {
-    const text = cleanChatText(body.text);
+    let text = cleanChatText(body.text);
+    // 12-05: 관리자 전체 공지 "/전체 내용" — 로비·게임 화면 모두 왼쪽 위에 뜬다
+    let broadcast = false;
+    const bc = /^\/전체(?:\s+|$)(.*)$/.exec(text);
+    if (bc) {
+      if (!admin) return NextResponse.json({ success: false, message: "전체 채팅(/전체)은 관리자만 쓸 수 있어요." }, { status: 403 });
+      text = bc[1].trim();
+      broadcast = true;
+    }
     if (!text) return NextResponse.json({ success: false, message: "내용을 입력하세요." }, { status: 400 });
-    const msg = addLobbyChat(member, text, now);
+    // 12-05: 게임 중인 사람에게 말 걸기 — 그 사람 게임 화면에도 표시
+    const to = !broadcast && typeof body?.to === "string" && body.to !== member && MEMBERS.some((m) => m.name === body.to) ? body.to : undefined;
+    const msg = addLobbyChat(member, text, now, false, { to, broadcast });
     if (!msg) return NextResponse.json({ success: false, message: "너무 빨라요. 잠시 후 다시 보내주세요." }, { status: 429 });
     return NextResponse.json({ success: true, message: msg });
   }

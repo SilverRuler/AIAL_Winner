@@ -146,6 +146,12 @@ async function computeStats(db: Db, member: string) {
   return { stats, firstAt, rarityBy };
 }
 
+/** 12-05 치장실 해금 아이템용 — 해금한 업적 id 목록 */
+export async function unlockedAchievementIds(db: Db, member: string): Promise<Set<string>> {
+  const { stats } = await computeStats(db, member);
+  return new Set(ACHIEVEMENTS.filter((a) => { const [c, gl] = a.goal(stats); return c >= gl; }).map((a) => a.id));
+}
+
 const g = globalThis as unknown as { __aialTitleCache?: { at: number; titles: Record<string, string> } };
 
 export async function GET(request: NextRequest) {

@@ -23,18 +23,48 @@ const CHAT_MAX = 80;
 const CHAT_KEEP_MS = 6 * 3600_000;
 const CHAT_GAP_MS = 700;
 
-const g = globalThis as unknown as { __aialLobbyHub?: { pos: Map<string, LobbyPos>; chat: LobbyChat[]; gate: Map<string, number> } };
+/** 12-05 감정표현 (👋 💃 🎉 😭 👍 ❤️) — 8초 동안만 보관 */
+export interface LobbyEmote {
+  id: string;
+  member: string;
+  emote: string;
+  at: number;
+}
+export const LOBBY_EMOTES = ['wave', 'dance', 'cheer', 'sad', 'thumbs', 'heart'] as const;
+const EMOTE_KEEP_MS = 8_000;
+const EMOTE_GAP_MS = 1_200;
+
+const g = globalThis as unknown as {
+  __aialLobbyHub?: { pos: Map<string, LobbyPos>; chat: LobbyChat[]; gate: Map<string, number>; emotes?: LobbyEmote[]; emoteGate?: Map<string, number> };
+};
 function hub() {
   if (!g.__aialLobbyHub) g.__aialLobbyHub = { pos: new Map(), chat: [], gate: new Map() };
-  return g.__aialLobbyHub;
+  const h = g.__aialLobbyHub;
+  if (!h.emotes) h.emotes = [];
+  if (!h.emoteGate) h.emoteGate = new Map();
+  return h as Required<typeof h>;
+}
+
+export function addLobbyEmote(member: string, emote: string, now = Date.now()): LobbyEmote | null {
+  if (!(LOBBY_EMOTES as readonly string[]).includes(emote)) return null;
+  const h = hub();
+  if (now - (h.emoteGate.get(member) || 0) < EMOTE_GAP_MS) return null;
+  h.emoteGate.set(member, now);
+  const e: LobbyEmote = { id: `em_${now}_${Math.random().toString(36).slice(2, 6)}`, member, emote, at: now };
+  h.emotes.push(e);
+  while (h.emotes.length > 40 || (h.emotes.length && now - h.emotes[0].at > EMOTE_KEEP_MS)) h.emotes.shift();
+  return e;
+}
+export function getLobbyEmotes(now = Date.now()): LobbyEmote[] {
+  return hub().emotes.filter((e) => now - e.at < EMOTE_KEEP_MS);
 }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 export function setLobbyPos(member: string, x: number, z: number, yaw: number, now = Date.now()) {
   hub().pos.set(member, {
     member,
-    x: Math.round(clamp(x, -12, 10) * 100) / 100,
-    z: Math.round(clamp(z, -5, 5) * 100) / 100,
+    x: Math.round(clamp(x, -12, 12) * 100) / 100, // 12-05: 구역별 홀 (x ±11, z ±8.2)
+    z: Math.round(clamp(z, -9, 9) * 100) / 100,
     yaw: Math.round(((yaw % 360) + 360) % 360),
     at: now,
   });

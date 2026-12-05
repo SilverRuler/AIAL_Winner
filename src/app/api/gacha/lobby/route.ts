@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { MEMBERS } from "@/constants/members";
 import { claimMember, isValidClientId } from "@/lib/memberClaim";
 import { isAdminAuthorized } from "@/lib/gachaServer";
-import { addLobbyChat, cleanChatText, getLobbyChat, getLobbyPositions, setLobbyPos } from "@/lib/lobbyHub";
+import { addLobbyChat, addLobbyEmote, cleanChatText, getLobbyChat, getLobbyEmotes, getLobbyPositions, setLobbyPos } from "@/lib/lobbyHub";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
   const lite = sp.get("lite") === "1";
   const now = Date.now();
   return NextResponse.json(
-    { success: true, serverNow: now, positions: lite ? [] : getLobbyPositions(now), chat: getLobbyChat(since, now) },
+    { success: true, serverNow: now, positions: lite ? [] : getLobbyPositions(now), chat: getLobbyChat(since, now), emotes: lite ? [] : getLobbyEmotes(now) },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
@@ -35,6 +35,11 @@ export async function POST(request: NextRequest) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return NextResponse.json({ success: false }, { status: 400 });
     setLobbyPos(member, x, z, yaw, now);
     return NextResponse.json({ success: true });
+  }
+  if (body?.action === "emote") {
+    const e = addLobbyEmote(member, String(body.emote || ""), now);
+    if (!e) return NextResponse.json({ success: false, message: "잠시 후 다시 해주세요." }, { status: 429 });
+    return NextResponse.json({ success: true, emote: e });
   }
   if (body?.action === "chat") {
     let text = cleanChatText(body.text);

@@ -127,7 +127,7 @@ async function uploadImageToStorage(
 ): Promise<string> {
   if (!rawImageUrl.startsWith('data:image/')) return rawImageUrl;
   try {
-    const uploadResp = await fetch('https://oci2.silverruler.xyz/api/upload', {
+    const uploadResp = await fetch('https://oci2.silverruler.cloud/api/upload', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ date: mealDate, mealId, imageBase64: rawImageUrl }),

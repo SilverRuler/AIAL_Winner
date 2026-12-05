@@ -6,12 +6,12 @@ export const dynamic = 'force-dynamic';
 
 const ALLOWED_PORTS = [4000, 4100] as const;
 const DEFAULT_PORT = 4100; // Rapier3D (4100) / Jolt Physics (4000) 즉시 스위칭 가능
-const GACHA_HOST = process.env.GACHA_SERVER_HOST || 'oci2.silverruler.xyz';
+const GACHA_HOST = process.env.GACHA_SERVER_HOST || 'oci2.silverruler.cloud';
 // 2026-12-01: 4100(Rapier3D)은 비표준 포트+평문 HTTP라 일부 회사망 방화벽이 막는 문제가 있어,
 // 같은 서버에 서브도메인(gacha.silverruler.xyz)을 추가해 표준 443 포트(HTTPS)로 서빙하도록 전환.
 // 4000(Jolt Physics)은 아직 별도 서브도메인이 없어 기존 방식(포트 직접 접속)을 유지.
 const GACHA_ORIGIN_BY_PORT: Record<number, string> = {
-  4100: 'https://gacha.silverruler.xyz',
+  4100: 'https://gacha.silverruler.cloud',
   4000: `http://${GACHA_HOST}:4000`,
 };
 

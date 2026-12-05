@@ -13,7 +13,7 @@ const NIM_MODEL_4 = process.env.NIM_MODEL_4 || 'nvidia/nemotron-3-nano-omni-30b-
 const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY || '';
 
 // 5순위: LLM evaluation service (sr-combo on oci2 - fallback)
-const LLM_API_URL = process.env.LLM_API_URL || 'http://oci2.silverruler.xyz:20129/v1/chat/completions';
+const LLM_API_URL = process.env.LLM_API_URL || 'http://oci2.silverruler.cloud:20129/v1/chat/completions';
 const LLM_MODEL = process.env.LLM_MODEL || 'sr-combo';
 const LLM_API_KEY = process.env.LLM_API_KEY || '';
 

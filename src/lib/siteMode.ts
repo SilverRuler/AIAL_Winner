@@ -3,9 +3,14 @@ import { execFileSync } from 'node:child_process';
 
 export type WinSiteMode = 'dev' | 'normal' | 'unknown';
 
-const ACTIVE_CONF = '/etc/nginx/sites-available/win.silverruler.xyz';
-const MAINT_TEMPLATE = '/etc/nginx/sites-available/win.silverruler.xyz.maint';
-const PROD_TEMPLATE = '/etc/nginx/sites-available/win.silverruler.xyz.prod';
+// 12-05: 도메인 이전(silverruler.xyz → silverruler.cloud). 두 도메인 설정을 함께 전환한다.
+//  - 앞쪽(cloud)이 기준. xyz 파일이 사라지면(만료 후 정리) 자동으로 건너뜀.
+const SITES = ['win.silverruler.cloud', 'win.silverruler.xyz'].map((n) => ({
+  active: `/etc/nginx/sites-available/${n}`,
+  maint: `/etc/nginx/sites-available/${n}.maint`,
+  prod: `/etc/nginx/sites-available/${n}.prod`,
+}));
+const ACTIVE_CONF = SITES.find((x) => fs.existsSync(x.active))?.active || SITES[0].active;
 
 export function getWinSiteMode(): WinSiteMode {
   try {
@@ -25,23 +30,22 @@ export function switchWinSiteMode(target: 'dev' | 'normal'): {
   mode: WinSiteMode;
   message: string;
 } {
-  const templatePath = target === 'dev' ? MAINT_TEMPLATE : PROD_TEMPLATE;
-
-  if (!fs.existsSync(templatePath)) {
+  const targets = SITES.filter((x) => fs.existsSync(x.active));
+  const missing = targets.find((x) => !fs.existsSync(target === 'dev' ? x.maint : x.prod));
+  if (!targets.length || missing) {
     return {
       ok: false,
       mode: getWinSiteMode(),
-      message: `Nginx 템플릿 파일(${templatePath})을 찾을 수 없습니다.`,
+      message: `Nginx 템플릿 파일(${missing ? (target === 'dev' ? missing.maint : missing.prod) : SITES[0].active})을 찾을 수 없습니다.`,
     };
   }
 
-  let prevContent: string | null = null;
+  const prev: { path: string; content: string }[] = [];
   try {
-    if (fs.existsSync(ACTIVE_CONF)) {
-      prevContent = fs.readFileSync(ACTIVE_CONF, 'utf8');
+    for (const x of targets) {
+      prev.push({ path: x.active, content: fs.readFileSync(x.active, 'utf8') });
+      fs.writeFileSync(x.active, fs.readFileSync(target === 'dev' ? x.maint : x.prod, 'utf8'), 'utf8');
     }
-    const nextContent = fs.readFileSync(templatePath, 'utf8');
-    fs.writeFileSync(ACTIVE_CONF, nextContent, 'utf8');
 
     // Nginx 문법 검증 (실패 시 즉시 롤백)
     execFileSync('/usr/sbin/nginx', ['-t'], { stdio: 'pipe', timeout: 10_000 });
@@ -58,14 +62,14 @@ export function switchWinSiteMode(target: 'dev' | 'normal'): {
       mode: target,
       message:
         target === 'dev'
-          ? 'win.silverruler.xyz가 개발 모드(점검중 페이지)로 전환되었습니다.'
-          : 'win.silverruler.xyz가 일반 모드(정상 서비스)로 복귀되었습니다.',
+          ? 'win.silverruler.cloud가 개발 모드(점검중 페이지)로 전환되었습니다.'
+          : 'win.silverruler.cloud가 일반 모드(정상 서비스)로 복귀되었습니다.',
     };
   } catch (err: any) {
     // 오류 시 이전 설정 복구
-    if (prevContent !== null) {
+    for (const x of prev) {
       try {
-        fs.writeFileSync(ACTIVE_CONF, prevContent, 'utf8');
+        fs.writeFileSync(x.path, x.content, 'utf8');
       } catch {}
     }
     return {

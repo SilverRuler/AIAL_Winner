@@ -302,7 +302,7 @@ export const Header: React.FC<HeaderProps> = ({
                 if (typeof window === 'undefined') return;
                 const savedMem = localStorage.getItem('aial_gacha_member') || '';
                 const qs = savedMem ? `?member=${encodeURIComponent(savedMem)}` : '';
-                window.location.href = `https://mini.silverruler.xyz${qs}`;
+                window.location.href = `https://mini.silverruler.cloud${qs}`;
               }}
               className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-fuchsia-500/20 to-pink-600/25 border border-fuchsia-400/60 text-fuchsia-200 hover:text-white hover:from-fuchsia-500/35 hover:to-pink-600/40 transition-all text-[11px] sm:text-sm font-black shrink-0 shadow-sm shadow-fuchsia-900/40 cursor-pointer"
               title="타임어택 · 실시간 눈치 게임 (매일 14:00~14:03 · 단독 우승 시 가챠권 +5장)"

@@ -30,7 +30,7 @@ from PIL import Image
 # 환경 변수 및 설정 로드
 MONGO_URI = os.environ.get("MONGODB_URI", "")
 LLM_API_URL = os.environ.get("LLM_API_URL", "http://127.0.0.1:20129/v1/chat/completions")
-LLM_FALLBACK_URL = "http://oci2.silverruler.xyz:20129/v1/chat/completions"
+LLM_FALLBACK_URL = "http://oci2.silverruler.cloud:20129/v1/chat/completions"
 MODEL_NAME = os.environ.get("LLM_MODEL", "sr-combo")
 API_KEY = os.environ.get("LLM_API_KEY", "")
 

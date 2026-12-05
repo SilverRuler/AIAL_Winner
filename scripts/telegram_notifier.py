@@ -36,7 +36,7 @@ load_env()
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
 CHAT_ID = os.environ.get("CHAT_ID", "")
 MONGO_URI = os.environ.get("MONGODB_URI", "")
-SITE_URL = os.environ.get("SITE_URL", "https://win.silverruler.xyz")
+SITE_URL = os.environ.get("SITE_URL", "https://win.silverruler.cloud")
 POLL_INTERVAL = int(os.environ.get("POLL_INTERVAL", "4"))
 
 if not TELEGRAM_TOKEN or not CHAT_ID:

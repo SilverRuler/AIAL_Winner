@@ -102,7 +102,7 @@ class UploadHandler(BaseHTTPRequestHandler):
                 os.chmod(filepath, 0o644)
                 file_size = len(img_bytes)
 
-            public_url = f"https://oci2.silverruler.xyz/images/{date_str}/{filename}"
+            public_url = f"https://oci2.silverruler.cloud/images/{date_str}/{filename}"
 
             response_data = {
                 "success": True,

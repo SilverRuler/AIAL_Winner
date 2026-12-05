@@ -206,8 +206,8 @@ export async function POST(request: NextRequest) {
         senderChatId,
         `📖 <b>AIAL Winner &amp; UFO 가챠 텔레그램 관리자 명령어</b>\n\n` +
           `<b>[0] 원클릭 모드 전환 (사이트 + 가챠판 동시 제어)</b>\n` +
-          `• <code>개발 모드</code> — <code>win.silverruler.xyz</code> 점검 페이지 전환 + 전 기기 운영 중단\n` +
-          `• <code>일반 모드</code> — <code>win.silverruler.xyz</code> 정상 서비스 복귀 + 전 기기 운영 재개\n\n` +
+          `• <code>개발 모드</code> — <code>win.silverruler.cloud</code> 점검 페이지 전환 + 전 기기 운영 중단\n` +
+          `• <code>일반 모드</code> — <code>win.silverruler.cloud</code> 정상 서비스 복귀 + 전 기기 운영 재개\n\n` +
           `<b>[1] 현황 조회</b>\n` +
           `• <code>상태</code> 또는 <code>재고</code> — 사이트 모드·동접·전체 ${GACHA_TOTAL_SLOTS}개 가챠판 재고 조회\n` +
           `• <code>동접</code> 또는 <code>접속자</code> — 실시간 IP별 동접 현황 조회 (기기·닉·위치)\n` +
@@ -411,7 +411,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    // [개발 모드: win.silverruler.xyz 점검 페이지 + 전 기기 운영 중단 동시 적용]
+    // [개발 모드: win.silverruler.cloud 점검 페이지 + 전 기기 운영 중단 동시 적용]
     if (isDevModeCmd) {
       const siteRes = switchWinSiteMode('dev');
       await setGachaMachineOps(db, true, 'telegram_dev_mode');
@@ -439,16 +439,16 @@ export async function POST(request: NextRequest) {
         token,
         senderChatId,
         `🛠️ <b>개발 모드 전환 완료!</b>\n` +
-          `• <code>win.silverruler.xyz</code>: <b>점검중 페이지</b>로 전환\n` +
+          `• <code>win.silverruler.cloud</code>: <b>점검중 페이지</b>로 전환\n` +
           `• 가챠판 (4000/4100): 🛑 <b>전 기기 운영 중단</b> 적용 (진행 중 락 해제)\n` +
-          `• 개발 테스트 주소: <code>windev.silverruler.xyz</code>\n\n` +
+          `• 개발 테스트 주소: <code>windev.silverruler.cloud</code>\n\n` +
           `<i>💡 정상 서비스로 복구하려면 <b>일반 모드</b>라고 입력하세요.</i>`,
         replyToId
       );
       return NextResponse.json({ ok: true });
     }
 
-    // [일반 모드: win.silverruler.xyz 정상 서비스 복귀 + 전 기기 운영 재개 동시 적용]
+    // [일반 모드: win.silverruler.cloud 정상 서비스 복귀 + 전 기기 운영 재개 동시 적용]
     if (isNormalModeCmd) {
       const siteRes = switchWinSiteMode('normal');
       await setGachaMachineOps(db, false, 'telegram_normal_mode');
@@ -476,7 +476,7 @@ export async function POST(request: NextRequest) {
         token,
         senderChatId,
         `🟢 <b>일반 모드 전환 완료!</b>\n` +
-          `• <code>win.silverruler.xyz</code>: <b>정상 서비스</b> 복귀\n` +
+          `• <code>win.silverruler.cloud</code>: <b>정상 서비스</b> 복귀\n` +
           `• 가챠판 (4000/4100): 🟢 <b>전 기기 운영 재개</b> 완료\n\n` +
           `<i>💡 다시 점검으로 전환하려면 <b>개발 모드</b>라고 입력하세요.</i>`,
         replyToId

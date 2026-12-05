@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 
 const validIdx = (v: unknown) => {
   const n = Number(v);
-  return Number.isInteger(n) && n >= 0 && n <= GACHA_MACHINE_COUNT ? n : -1; // GACHA_MACHINE_COUNT(17) = 메달 푸셔 응원 채널
+  return Number.isInteger(n) && n >= 0 && n <= GACHA_MACHINE_COUNT + 4 ? n : -1; // 17 = 메달 푸셔, 18~21 = 777·짱켄맨·파친코·룰렛 응원 채널 (12-05)
 };
 
 export async function GET(request: NextRequest) {

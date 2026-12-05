@@ -89,12 +89,67 @@ function upcoming(now: number) {
   return list.slice(0, 3);
 }
 
+/** 지난 라운드 (마감된 것 전부, 최신순) — ?history=1&page=0&mine=1 (2026-12-05) */
+const HISTORY_PAGE = 8;
+async function history(db: Db, now: number, member: string, page: number, mine: boolean) {
+  const upcomingIds = new Set(upcoming(now).map((o) => roundId(o.date, o.slot)));
+  let rounds = ((await db.collection('prediction_rounds').find({}, { projection: { _id: 0 } }).toArray()) as any[]).filter((r) => !upcomingIds.has(r.id));
+  if (mine) {
+    const myIds = new Set(((await db.collection('prediction_bets').find({ member }, { projection: { roundId: 1 } }).toArray()) as any[]).map((b) => b.roundId));
+    rounds = rounds.filter((r) => myIds.has(r.id));
+  }
+  const key = (r: any) => `${r.date}_${SLOTS.indexOf(r.slot)}`;
+  rounds.sort((a, b) => (key(a) < key(b) ? 1 : -1));
+  const total = rounds.length;
+  const slice = rounds.slice(page * HISTORY_PAGE, page * HISTORY_PAGE + HISTORY_PAGE);
+  const bets = (await db.collection('prediction_bets').find({ roundId: { $in: slice.map((r) => r.id) } }).sort({ createdAt: 1 }).toArray()) as any[];
+  const items = slice.map((r) => {
+    const rb = bets.filter((b) => b.roundId === r.id);
+    const pool = rb.reduce((a, b) => a + b.amount, 0);
+    const byChoice: Record<string, number> = {};
+    const byChoiceCount: Record<string, number> = {};
+    for (const b of rb) {
+      byChoice[b.choice] = (byChoice[b.choice] || 0) + b.amount;
+      byChoiceCount[b.choice] = (byChoiceCount[b.choice] || 0) + 1;
+    }
+    const winners = String(r.winningChoice || '').split(', ').filter(Boolean);
+    let reason = '';
+    if (r.status === 'refunded') {
+      if (!winners.length) reason = '우승자 없음';
+      else if (rb.length < 2) reason = '참가자 1명';
+      else if (new Set(rb.map((b) => b.choice)).size < 2) reason = '모두 같은 후보';
+      else if (!rb.some((b) => winners.includes(b.choice))) reason = '적중자 없음';
+    }
+    return {
+      id: r.id,
+      date: r.date,
+      slot: r.slot,
+      status: r.status === 'open' || r.status === 'settling' ? 'waiting' : r.status,
+      closesAt: SLOTS.includes(r.slot) ? opensUntil(r.date, r.slot) : null,
+      settledAt: r.settledAt || null,
+      winningChoice: r.winningChoice || null,
+      reason,
+      pool,
+      bettors: rb.length,
+      byChoice,
+      byChoiceCount,
+      bets: rb.map((b) => ({ member: b.member, choice: b.choice, amount: b.amount, settled: !!b.settled, payout: b.payout || 0, hit: !!b.hit, refunded: !!b.refunded })),
+    };
+  });
+  return { total, page, pageSize: HISTORY_PAGE, items };
+}
+
 export async function GET(request: NextRequest) {
   const db = await getDatabase();
   if (!db) return jsonNoStore({ success: false, message: 'DB 연결 실패' }, 500);
   const now = Date.now();
   await settleDue(db, now).catch((e) => console.warn('prediction settle failed', e));
   const member = new URL(request.url).searchParams.get('member') || '';
+  const sp = new URL(request.url).searchParams;
+  if (sp.get('history')) {
+    const h = await history(db, now, member, Math.max(0, Math.floor(Number(sp.get('page')) || 0)), sp.get('mine') === '1' && isMemberName(member));
+    return jsonNoStore({ success: true, serverNow: now, ...h });
+  }
   const open = upcoming(now);
   const ids = open.map((o) => roundId(o.date, o.slot));
   const [bets, recentRounds, myBets, suspended, tickets] = await Promise.all([

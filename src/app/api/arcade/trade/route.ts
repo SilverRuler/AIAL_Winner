@@ -8,7 +8,8 @@
 import { NextRequest } from 'next/server';
 import type { Db } from 'mongodb';
 import { getDatabase } from '@/lib/mongodb';
-import { grantGachaTickets, recordGachaLog } from '@/lib/gachaServer';
+import { grantGachaTickets, isAdminAuthorized, recordGachaLog } from '@/lib/gachaServer';
+import { isClaimedBy, isValidClientId } from '@/lib/memberClaim';
 import { announce, arcadeAuth, arcadeSuspended, isMemberName, jsonNoStore, kstWeekId, kstWeekStart } from '@/lib/arcade';
 
 export const dynamic = 'force-dynamic';
@@ -101,6 +102,20 @@ async function settlePrevSeason(db: Db, now: number) {
   }
 }
 
+/** 보유 종목 요약 (본인·관리자에게만) */
+const positionsOf = (pf: any, px: (s: string) => number) => [
+  ...SYMBOLS.filter((s) => (pf?.holdings?.[s]?.qty || 0) > 0).map((s) => {
+    const cost = Math.round(pf.holdings[s].cost || 0);
+    const value = Math.round(pf.holdings[s].qty * px(s));
+    return { symbol: s, side: 'long', qty: pf.holdings[s].qty, cost, value };
+  }),
+  ...SYMBOLS.filter((s) => (pf?.shorts?.[s]?.qty || 0) > 0).map((s) => {
+    const cost = Math.round(pf.shorts[s].cost || 0);
+    const value = Math.round(shortValue(pf.shorts[s], px(s)));
+    return { symbol: s, side: 'short', qty: pf.shorts[s].qty, cost, value };
+  }),
+];
+
 async function getPortfolio(db: Db, seasonId: string, member: string) {
   const _id = `${seasonId}__${member}`;
   await db.collection('mock_portfolios').updateOne(
@@ -116,13 +131,18 @@ export async function GET(request: NextRequest) {
   if (!db) return jsonNoStore({ success: false, message: 'DB 연결 실패' }, 500);
   const now = Date.now();
   settlePrevSeason(db, now).catch((e) => console.warn('mock settle failed', e));
-  const member = new URL(request.url).searchParams.get('member') || '';
+  const sp = new URL(request.url).searchParams;
+  const member = sp.get('member') || '';
+  const cid = sp.get('cid') || '';
+  // 12-05: 남이 무엇에 투자했는지는 결과(수익률)만 공개. 내 종목은 그 멤버로 인증(cid)된 화면에서만, 관리자는 전부
+  const admin = isAdminAuthorized(request);
+  const self = isMemberName(member) && (admin || (isValidClientId(cid) && isClaimedBy(member, cid))) ? member : '';
   const seasonId = kstWeekId(now);
   const [prices, all, last, trades, suspended] = await Promise.all([
     getPrices(),
     db.collection('mock_portfolios').find({ seasonId }).toArray(),
     db.collection('mock_seasons').find({}).sort({ settledAt: -1 }).limit(1).toArray(),
-    isMemberName(member) ? db.collection('mock_trades').find({ seasonId, member }, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(15).toArray() : [],
+    self ? db.collection('mock_trades').find({ seasonId, member: self }, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(15).toArray() : [],
     arcadeSuspended(db, 'trade'),
   ]);
   const px = (s: string) => prices[s]?.price || 0;
@@ -130,9 +150,28 @@ export async function GET(request: NextRequest) {
     .map((p) => ({ member: p.member, value: Math.round(valueOf(p, px)), tradeCount: p.tradeCount || 0 }))
     .sort((a, b) => b.value - a.value)
     .map((r) => ({ ...r, pct: Math.round((r.value / SEED - 1) * 10000) / 100 }));
+  const canSee = (m: string) => admin || (!!self && m === self);
+  const rankingOut = ranking.map((r) => {
+    if (!canSee(r.member)) return r;
+    const pf = (all as any[]).find((p) => p.member === r.member);
+    return { ...r, positions: positionsOf(pf, px) };
+  });
+  // 지난 주 결과: 정산 종가 기준 보유 종목 (본인·관리자)
+  const lastDoc = last[0] as any;
+  let lastRanking = lastDoc?.ranking || [];
+  if (lastDoc && (admin || self)) {
+    const who = admin ? undefined : self;
+    const prevPfs = (await db.collection('mock_portfolios').find({ seasonId: lastDoc.seasonId, ...(who ? { member: who } : {}) }).toArray()) as any[];
+    const cpx = (s: string) => Number(lastDoc.close?.[s]) || 0;
+    lastRanking = lastRanking.map((r: any) => {
+      if (!canSee(r.member)) return r;
+      const pf = prevPfs.find((p) => p.member === r.member);
+      return pf ? { ...r, positions: positionsOf(pf, cpx) } : r;
+    });
+  }
   // 리더보드용 평가액 기록 (가볍게, 실패 무시)
   for (const r of ranking) db.collection('mock_portfolios').updateOne({ _id: `${seasonId}__${r.member}` as any }, { $set: { lastValue: r.value } }).catch(() => {});
-  const mine = isMemberName(member) ? ((all as any[]).find((p) => p.member === member) || { cash: SEED, holdings: {}, shorts: {}, tradeCount: 0 }) : null;
+  const mine = self ? ((all as any[]).find((p) => p.member === self) || { cash: SEED, holdings: {}, shorts: {}, tradeCount: 0 }) : null;
   const pAt = Math.max(0, ...SYMBOLS.map((s) => prices[s]?.at || 0));
   return jsonNoStore({
     success: true,
@@ -148,8 +187,10 @@ export async function GET(request: NextRequest) {
     priceAt: pAt || null,
     nextPriceAt: (priceSlot(now) + 1) * PRICE_PERIOD_MS,
     pricePeriodMs: PRICE_PERIOD_MS,
-    ranking,
-    lastSeason: last[0] ? { seasonId: (last[0] as any).seasonId, ranking: (last[0] as any).ranking } : null,
+    ranking: rankingOut,
+    lastSeason: lastDoc ? { seasonId: lastDoc.seasonId, ranking: lastRanking } : null,
+    admin,
+    self: self || null,
     portfolio: mine
       ? {
           cash: Math.round(mine.cash),

@@ -16,6 +16,10 @@ const GAME_QUOTAS: Record<string, { type: string; label: string; limit: number }
     { type: "pachinko_balls", label: "구슬 구매", limit: 30 },
     { type: "pachinko_launches", label: "발사", limit: 20 },
   ],
+  holdem: [
+    { type: "holdem_hands", label: "판수", limit: 20 },
+    { type: "holdem_buy", label: "칩 구매(가챠권)", limit: 5 },
+  ],
   medal: [
     { type: "medal_buy", label: "메달 구매(가챠권)", limit: 3 },
     { type: "medal_prize", label: "상품 당첨", limit: 8 },

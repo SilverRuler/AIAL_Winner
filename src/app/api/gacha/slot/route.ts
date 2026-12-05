@@ -1,5 +1,6 @@
 import { scaleGachaSol } from '@/constants/gacha';
 import { NextRequest, NextResponse } from 'next/server';
+import { newPlayId, saveGameReplay } from '@/lib/gachaReplay';
 import { getDatabase } from '@/lib/mongodb';
 import { GachaWinRecord } from '@/types/gacha';
 import { getAllMemberTicketBalances, getGachaMachineOps, getTelegramConfig, recordGachaLog } from '@/lib/gachaServer';
@@ -130,6 +131,17 @@ export async function POST(request: NextRequest) {
       meta: { reels, won, rewardAmount },
       createdAt: now,
     });
+    // 🎬 리플레이 (12-05): 릴 결과로 같은 연출 재생
+    saveGameReplay(db, {
+      id: winRecord?.id || newPlayId(now),
+      game: 'slot',
+      won,
+      member,
+      boxLabel: winRecord?.boxLabel || `777 슬롯머신 꽝 (${reels.join(' ')})`,
+      data: { reels, rewardAmount },
+      now,
+      winIds: winRecord ? [winRecord.id] : [],
+    }).catch((e) => console.warn('slot replay', e?.message));
 
     if (won && winSymbol) {
       try {

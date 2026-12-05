@@ -19,15 +19,18 @@ export async function GET(request: NextRequest) {
   if (sp.get('machine') !== null && Number.isInteger(machine) && machine >= 0) q.machineIndex = machine;
   const member = sp.get('member');
   if (member) q.member = member;
+  const game = sp.get('game');
+  if (game === 'crane') q.game = { $exists: false };
+  else if (game) q.game = game;
   const col = db.collection('gacha_plays');
   const [total, rows] = await Promise.all([
     col.countDocuments(q),
     col
-    .find(q, { projection: { _id: 1, machineIndex: 1, member: 1, won: 1, boxLabel: 1, rarity: 1, createdAt: 1 } })
+    .find(q, { projection: { _id: 1, game: 1, machineIndex: 1, member: 1, won: 1, boxLabel: 1, rarity: 1, createdAt: 1 } })
       .sort({ createdAt: -1 })
       .skip(offset)
       .limit(limit)
       .toArray(),
   ]);
-  return jsonNoStore({ success: true, total, offset, limit, plays: rows.map((r: any) => ({ id: String(r._id), machineIndex: r.machineIndex, member: r.member, won: !!r.won, boxLabel: r.boxLabel, rarity: r.rarity, createdAt: r.createdAt })) });
+  return jsonNoStore({ success: true, total, offset, limit, plays: rows.map((r: any) => ({ id: String(r._id), game: r.game || 'crane', machineIndex: r.machineIndex, member: r.member, won: !!r.won, boxLabel: r.boxLabel, rarity: r.rarity, createdAt: r.createdAt })) });
 }

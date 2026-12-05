@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomInt } from 'crypto';
 import { getDatabase } from '@/lib/mongodb';
 import { MEMBERS } from '@/constants/members';
 import { getGachaMachineOps, recordGachaLog } from '@/lib/gachaServer';
+import { newPlayId, saveGameReplay } from '@/lib/gachaReplay';
 import {
   BUYIN_MAX,
   act,
@@ -54,7 +55,26 @@ async function load(db: any): Promise<TableState> {
   await save(db, s);
   return s;
 }
+// 🎬 리플레이 (12-05): 판이 진행되는 동안 관전자 화면(남의 패는 가린 상태)을 바뀔 때마다 기록 → 판이 끝나면 저장
+const handRec = new Map<string, { t0: number; frames: { t: number; table: unknown }[]; last: string }>();
+function recordHandFrame(s: TableState) {
+  const h = s.hand;
+  if (!h) return;
+  let rec = handRec.get(h.id);
+  if (!rec) {
+    for (const k of handRec.keys()) if (k !== h.id) handRec.delete(k);
+    rec = { t0: Date.now(), frames: [], last: '' };
+    handRec.set(h.id, rec);
+  }
+  const v = viewFor(s, '') as any;
+  const table = { ...v, log: [], hand: v.hand ? { ...v.hand, deadline: 0, reveal: null, deckHash: undefined } : null, nextHandAt: 0 };
+  const key = JSON.stringify(table);
+  if (key === rec.last || rec.frames.length >= 300) return;
+  rec.last = key;
+  rec.frames.push({ t: Date.now() - rec.t0, table });
+}
 async function save(db: any, s: TableState) {
+  recordHandFrame(s);
   await db.collection('holdem_tables').replaceOne({ _id: TABLE_ID as any }, { _id: TABLE_ID, state: s, updatedAt: Date.now() } as any, { upsert: true });
 }
 async function applyCredits(db: any, credits: Credit[], now: number) {
@@ -74,6 +94,22 @@ async function logHandIfEnded(db: any, s: TableState, prevNo: number, prevEnded:
     meta: { action: 'table_hand', handId: h.id, pot: h.result.pot, winners: h.result.winners, players: Object.keys(h.players).map((i) => s.seats[Number(i)]?.member) },
     createdAt: now,
   }).catch(() => {});
+  const rec = handRec.get(h.id);
+  handRec.delete(h.id);
+  if (rec && rec.frames.length >= 2) {
+    const top = h.result.winners[0];
+    const humans = Object.keys(h.players).map((i) => s.seats[Number(i)]).filter((x) => x && !x.bot).map((x) => x!.member);
+    saveGameReplay(db, {
+      id: newPlayId(now),
+      game: 'holdem_table',
+      won: false, // 여러 명이 함께한 판 — 목록에는 '판'으로 표시 (30일 보관)
+      member: top?.member || humans[0] || '-',
+      boxLabel: `멀티 홀덤 #${h.no} · 팟 ${h.result.pot}${top ? ` · ${top.member} 승${top.hand ? `(${top.hand})` : ''}` : ''}`,
+      data: { handNo: h.no, pot: h.result.pot, players: humans },
+      frames: rec.frames,
+      now,
+    }).catch((e) => console.warn('holdem_table replay', e?.message));
+  }
 }
 async function chipsOf(db: any, member: string) {
   if (!member) return 0;

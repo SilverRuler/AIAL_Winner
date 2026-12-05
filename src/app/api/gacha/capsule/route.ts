@@ -1,5 +1,6 @@
 import { scaleGachaSol } from '@/constants/gacha';
 import { NextRequest, NextResponse } from 'next/server';
+import { newPlayId, saveGameReplay } from '@/lib/gachaReplay';
 import { getDatabase } from '@/lib/mongodb';
 import { GachaWinRecord } from '@/types/gacha';
 import { getMachineDocId, getMachineLabel, isCapsuleSlot, normalizeMachineIndex } from '@/constants/gacha';
@@ -107,6 +108,18 @@ export async function POST(request: NextRequest) {
       meta: { machineIndex, machineLabel, ticketsUsed, winRate, won, prizeKey: prize.key },
       createdAt: now,
     });
+    // 🎬 리플레이 (12-05): 같은 캡슐이 나오는 연출 재생
+    saveGameReplay(db, {
+      id: winRecord?.id || newPlayId(now),
+      game: 'capsule',
+      won,
+      member,
+      boxLabel: won ? `${prize.name} 캡슐토이 당첨` : '캡슐토이 꽝',
+      data: { ticketsUsed, winRate, won, prizeKey: prize.key, rewardAmount: won ? CAPSULE_REWARD_AMOUNT : 0 },
+      now,
+      machineIndex,
+      winIds: winRecord ? [winRecord.id] : [],
+    }).catch((e) => console.warn('capsule replay', e?.message));
 
     if (won) {
       try {

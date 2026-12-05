@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { newPlayId, saveGameReplay } from '@/lib/gachaReplay';
 import { getDatabase } from '@/lib/mongodb';
 import {
   claimOrRefreshPachinkoLock,
@@ -81,6 +82,21 @@ const PACHINKO_DAILY_SPIN_LIMIT = PACHINKO_DAILY_LAUNCH_LIMIT;
 
 function makeTurnId(now: number) {
   return `pklock_${now}_${Math.random().toString(36).substring(2, 8)}`;
+}
+
+// 리플레이 프레임 검사 — 숫자만, 최대 240프레임·프레임당 구슬 40개, 시간 0~10초
+function sanitizePachinkoFrames(raw: unknown): { t: number; b: number[]; c?: 1 }[] {
+  if (!Array.isArray(raw)) return [];
+  const out: { t: number; b: number[]; c?: 1 }[] = [];
+  for (const f of raw.slice(-240)) {
+    const t = Number((f as any)?.t);
+    const b = (f as any)?.b;
+    if (!Number.isFinite(t) || t < 0 || t > 10_000 || !Array.isArray(b) || b.length > 80) continue;
+    const nums = b.map((x: unknown) => Math.round(Number(x) * 10) / 10);
+    if (nums.some((x: number) => !Number.isFinite(x) || x < -50 || x > 1000)) continue;
+    out.push((f as any)?.c ? { t: Math.round(t), b: nums, c: 1 } : { t: Math.round(t), b: nums });
+  }
+  return out;
 }
 
 export async function POST(request: NextRequest) {
@@ -372,6 +388,17 @@ export async function POST(request: NextRequest) {
         meta: { reels, won, bonusBalls, pachinkoBalls: pachinkoBallsAfter },
         createdAt: now,
       });
+      // 🎬 리플레이 (12-05): 화면이 보낸 최근 8초 구슬 위치(연출용) + 서버가 정한 릴 결과
+      saveGameReplay(db, {
+        id: newPlayId(now),
+        game: 'pachinko',
+        won,
+        member,
+        boxLabel: won ? `파친코 대당첨 ${reels.join('')} · 구슬 +${bonusBalls}` : `파친코 ${reels.join('')} 꽝`,
+        data: { reels, bonusBalls },
+        frames: sanitizePachinkoFrames(body?.frames),
+        now,
+      }).catch((e) => console.warn('pachinko replay', e?.message));
 
       if (won) {
         try {

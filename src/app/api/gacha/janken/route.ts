@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { newPlayId, saveGameReplay } from '@/lib/gachaReplay';
 import { getDatabase } from '@/lib/mongodb';
 import {
   getAllMemberTicketBalances,
@@ -219,6 +220,16 @@ export async function POST(request: NextRequest) {
           meta: { roundId, clickedHand, serverHand, outcome: 'win', wheelIndex, ticketsAwarded },
           createdAt: now,
         });
+        // 🎬 리플레이 (12-05): 손모양이 돌다 누른 순간 멈춤 → 피버 휠
+        saveGameReplay(db, {
+          id: newPlayId(now),
+          game: 'janken',
+          won: true,
+          member,
+          boxLabel: `짱켄맨 승리 · 가챠권 +${ticketsAwarded}장`,
+          data: { clickedHand, serverHand, outcome: 'win', wheelIndex, ticketsAwarded, elapsedMs: elapsed, intervalMs: round.intervalMs, phaseOffsetMs: round.phaseOffsetMs, seed: round.seed },
+          now,
+        }).catch((e) => console.warn('janken replay', e?.message));
 
         try {
           const { token: teleToken, chatId: teleChatId } = getTelegramConfig();
@@ -266,6 +277,15 @@ export async function POST(request: NextRequest) {
         meta: { roundId, clickedHand, serverHand, outcome: 'lose', wasTie: isTie },
         createdAt: now,
       });
+      saveGameReplay(db, {
+        id: newPlayId(now),
+        game: 'janken',
+        won: false,
+        member,
+        boxLabel: isTie ? '짱켄맨 비김(패배)' : '짱켄맨 패배',
+        data: { clickedHand, serverHand, outcome: 'lose', wasTie: isTie, elapsedMs: elapsed, intervalMs: round.intervalMs, phaseOffsetMs: round.phaseOffsetMs, seed: round.seed },
+        now,
+      }).catch((e) => console.warn('janken replay', e?.message));
 
       return NextResponse.json({
         success: true,

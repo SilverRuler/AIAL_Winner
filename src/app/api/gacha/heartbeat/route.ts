@@ -101,6 +101,7 @@ export async function POST(request: NextRequest) {
       machineIndex: typeof resolvedIdx === 'number' ? resolvedIdx : undefined,
       member: String(member),
       isPlaying: true,
+      clientId: typeof body?.cid === 'string' ? body.cid : undefined,
       page: buildGachaPageLabel(
         typeof engine === 'string' && engine ? engine : 'Gacha',
         typeof resolvedIdx === 'number' ? resolvedIdx : undefined,

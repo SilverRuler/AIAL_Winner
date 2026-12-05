@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { newPlayId, saveGameReplay } from '@/lib/gachaReplay';
 import { getDatabase } from '@/lib/mongodb';
 import {
   getAllMemberTicketBalances,
@@ -133,6 +134,16 @@ export async function POST(request: NextRequest) {
       meta: { wheelIndex, resultType: segment.type, actualDelta, finalTickets },
       createdAt: now,
     });
+    // 🎬 리플레이 (12-05): 같은 칸에 멈추는 회전 재생 (가챠권이 늘어난 결과만 '당첨'으로 계속 보관)
+    saveGameReplay(db, {
+      id: newPlayId(now),
+      game: 'roulette',
+      won: actualDelta > 0,
+      member,
+      boxLabel: `룰렛 ${resultLabel}`,
+      data: { wheelIndex, resultType: segment.type, amount: segment.amount, actualDelta, finalTickets, ticketsAfterEntry },
+      now,
+    }).catch((e) => console.warn('roulette replay', e?.message));
 
     // 꽝을 제외한 모든 결과(득·실 모두)를 알림 — 하이리스크 구성이라 손실도 알릴 가치가 있음
     if (segment.type !== 'blank' && actualDelta !== 0) {

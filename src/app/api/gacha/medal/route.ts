@@ -1,5 +1,6 @@
 import { scaleGachaSol } from '@/constants/gacha';
 import { NextRequest, NextResponse } from 'next/server';
+import { saveGameReplay } from '@/lib/gachaReplay';
 import { getDatabase } from '@/lib/mongodb';
 import {
   getAllMemberTicketBalances,
@@ -168,6 +169,34 @@ export async function POST(request: NextRequest) {
     if (!db) return NextResponse.json({ success: false, message: '데이터베이스 연결 실패' }, { status: 500 });
     const now = Date.now();
     const coll = db.collection<any>(COLL);
+
+    // 🎬 리플레이 업로드 (12-05): 당첨 직후 화면(Unity)이 녹화한 최근 12초를 올린다 — 본인 당첨 기록에만, 당첨 3분 이내 1회
+    if (action === 'replay') {
+      const winIds: string[] = Array.isArray(body?.winIds) ? body.winIds.filter((x: unknown) => typeof x === 'string' && /^gwin_\w+$/.test(x)).slice(0, 5) : [];
+      const rec = body?.replay;
+      if (!winIds.length || !rec || !Array.isArray(rec.frames)) return NextResponse.json({ success: false, message: '잘못된 요청' }, { status: 400 });
+      if (JSON.stringify(rec).length > 950_000 || rec.frames.length > 200) return NextResponse.json({ success: false, message: '리플레이가 너무 큽니다.' }, { status: 413 });
+      const now = Date.now();
+      const wins = (await db
+        .collection('gacha_wins')
+        .find({ _id: { $in: winIds as any[] }, member, boxId: /^medal_/, createdAt: { $gte: now - 3 * 60_000 }, hasReplay: { $ne: true } })
+        .toArray()) as any[];
+      if (!wins.length) return NextResponse.json({ success: false, message: '대상 당첨 기록이 없습니다.' }, { status: 404 });
+      const first = wins[0];
+      const ok = await saveGameReplay(db, {
+        id: String(first._id),
+        game: 'medal',
+        won: true,
+        member,
+        boxLabel: String(first.boxLabel || '메달 푸셔 당첨'),
+        rarity: first.rarity || undefined,
+        data: { v: 1, pp: Number(rec.pp) || 0, m: Array.isArray(rec.m) ? rec.m : [], p: Array.isArray(rec.p) ? rec.p : [], info: rec.info && typeof rec.info === 'object' ? rec.info : {} },
+        frames: rec.frames,
+        now,
+        winIds: wins.map((w) => String(w._id)),
+      });
+      return NextResponse.json({ success: ok });
+    }
 
     if (action === 'state') {
       const doc = await loadDoc(db, now);

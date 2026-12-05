@@ -5,8 +5,9 @@
 import type { Db } from 'mongodb';
 
 // 🎬 리플레이 본문은 GCP(gem) 저장소에 둔다 (2026-12-03). 실패하면 예전처럼 MongoDB 에 저장해 잃어버리지 않게.
-//   저장소: tools/replay-store (gacha2.silverruler.xyz/replay-store/<id>, PUT 은 REPLAY_STORE_TOKEN 필요)
-const REPLAY_STORE_URL = (process.env.REPLAY_STORE_URL || 'https://gacha2.silverruler.xyz/replay-store').replace(/\/$/, '');
+//   저장소: tools/replay-store (gacha2.silverruler.cloud/replay-store/<id>, PUT 은 REPLAY_STORE_TOKEN 필요)
+//   12-05: 도메인 이전(xyz 만료) — 기본 주소를 .cloud 로
+const REPLAY_STORE_URL = (process.env.REPLAY_STORE_URL || 'https://gacha2.silverruler.cloud/replay-store').replace(/\/$/, '');
 
 export async function putReplayToStore(id: string, doc: Record<string, unknown>): Promise<boolean> {
   const token = process.env.REPLAY_STORE_TOKEN || '';
@@ -30,7 +31,7 @@ export async function getReplayFromStore(id: string): Promise<Record<string, unk
     const r = await fetch(`${REPLAY_STORE_URL}/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(8_000), cache: 'no-store' });
     if (!r.ok) return null;
     const d = await r.json();
-    return d && Array.isArray(d.frames) ? d : null;
+    return d && (Array.isArray(d.frames) || typeof d.game === 'string') ? d : null;
   } catch {
     return null;
   }
@@ -169,6 +170,64 @@ export async function savePlayReplay(
   }
   return saved;
 }
+
+/**
+ * 🎬 크레인이 아닌 게임판 리플레이 (12-05) — 777·짱켄맨·룰렛·캡슐토이·홀덤(결과 기록) / 파친코·메달 푸셔(화면 녹화 프레임)
+ *  - 결과를 서버가 정하는 게임은 그 결과(data)만 저장하고, 화면에서 같은 연출로 다시 재생한다.
+ *  - 저장 방식은 크레인과 같다: 본문은 리플레이 저장소(꽝 30일), 목록은 gacha_plays(game 필드), 당첨이면 gacha_wins 에 hasReplay.
+ *  - 응답을 늦추지 않게 라우트에서는 기다리지 않고 부른다.
+ */
+export const GAME_REPLAY_INDEX: Record<string, number> = { capsule: 14, medal: 17, slot: 18, janken: 19, pachinko: 20, roulette: 21, holdem: 22, holdem_table: 23 };
+export async function saveGameReplay(
+  db: Db,
+  a: { id: string; game: string; won: boolean; member: string; boxLabel: string; rarity?: string; data: Record<string, unknown>; frames?: unknown[]; now: number; winIds?: string[]; machineIndex?: number }
+): Promise<boolean> {
+  const machineIndex = typeof a.machineIndex === 'number' ? a.machineIndex : GAME_REPLAY_INDEX[a.game] ?? -1;
+  const doc = {
+    game: a.game,
+    machineIndex,
+    member: a.member,
+    boxLabel: a.boxLabel,
+    won: a.won,
+    ...(a.rarity ? { rarity: a.rarity } : {}),
+    data: a.data,
+    frames: a.frames || [],
+    createdAt: a.now,
+  };
+  let saved = await putReplayToStore(a.id, doc);
+  if (!saved && a.won && !(a.frames && a.frames.length > 400)) {
+    try {
+      await db.collection('gacha_replays').insertOne({ _id: a.id as any, ...doc });
+      saved = true;
+    } catch (e) {
+      console.error('saveGameReplay mongo fallback failed', e);
+    }
+  }
+  if (!saved) return false;
+  ensurePlaysIndex(db).catch(() => {});
+  await db
+    .collection('gacha_plays')
+    .insertOne({
+      _id: a.id as any,
+      game: a.game,
+      machineIndex,
+      member: a.member,
+      won: a.won,
+      boxLabel: a.boxLabel,
+      ...(a.rarity ? { rarity: a.rarity } : {}),
+      createdAt: a.now,
+      ...(a.won ? {} : { expireAt: new Date(a.now + LOSS_REPLAY_KEEP_MS) }),
+    })
+    .catch((e) => console.warn('gacha_plays insert', e?.message));
+  if (a.winIds?.length) {
+    await db
+      .collection('gacha_wins')
+      .updateMany({ _id: { $in: a.winIds as any[] } }, { $set: { hasReplay: true, replayId: a.id } })
+      .catch((e) => console.warn('gacha_wins replay flag', e?.message));
+  }
+  return true;
+}
+export const newPlayId = (now: number) => `gplay_${now}_${Math.random().toString(36).substring(2, 7)}`;
 
 export const CHEER_EMOJIS = ['👏', '🔥', '😱', '🍀', '💪', '😂', '❤️', '🎉'] as const;
 const CHEER_TTL_MS = 12_000;

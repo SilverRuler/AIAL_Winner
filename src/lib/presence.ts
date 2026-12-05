@@ -96,6 +96,9 @@ export interface RecordPresenceInput {
   member?: string;
   isPlaying?: boolean;
   preserveRecentGachaMs?: number;
+  /** 브라우저(탭)별 고유 id — 있으면 IP+cid 로 따로 집계 (12-05: 같은 IP(회사 공유망)의 다른 사람이
+   *  멤버 없이 폴링할 때 앞사람 이름을 물려받아 '접속 중'으로 남던 문제) */
+  clientId?: string;
 }
 
 export function buildGachaPageLabel(
@@ -127,7 +130,11 @@ export function recordPresence(request: NextRequest, input: RecordPresenceInput)
 
     const now = Date.now();
     const map = getPresenceMap();
-    const existing = map.get(ip);
+    const cid = typeof input.clientId === 'string' && /^[\w-]{8,64}$/.test(input.clientId) ? input.clientId : '';
+    const key = cid ? `${ip}#${cid}` : ip;
+    const existing = map.get(key);
+    // cid 를 보내는 새 화면이 뜨면, 같은 IP 의 예전(cid 없는) 기록은 정리
+    if (cid && map.has(ip)) map.delete(ip);
 
     // GachaLiveChat 등 보조 폴링이 최근 가챠방 접속 정보를 덮어쓰지 않도록 보호
     if (
@@ -166,7 +173,7 @@ export function recordPresence(request: NextRequest, input: RecordPresenceInput)
       hits: isFreshSession ? 1 : existing.hits + 1,
     };
 
-    map.set(ip, nextRecord);
+    map.set(key, nextRecord);
 
     if (!g.__aialPresenceLastPrune || now - g.__aialPresenceLastPrune > 5_000) {
       pruneExpired(now);

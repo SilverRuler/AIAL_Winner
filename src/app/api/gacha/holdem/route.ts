@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createHash, randomBytes, randomInt } from 'crypto';
+import { newPlayId, saveGameReplay } from '@/lib/gachaReplay';
 import { getDatabase } from '@/lib/mongodb';
 import {
   getAllMemberTicketBalances,
@@ -254,6 +255,16 @@ export async function POST(request: NextRequest) {
           meta: { action: 'settle', handId: r.handId, outcome: s.outcome, net: s.net, stake: s.totalStake, playerCat: s.player.cat, dealerCat: s.dealer.cat },
           createdAt: now,
         });
+        // 🎬 리플레이 (12-05): 덱 9장 + 앤티·트립스·레이즈·폴드로 같은 판을 다시 진행
+        saveGameReplay(db, {
+          id: newPlayId(now),
+          game: 'holdem',
+          won: s.net > 0,
+          member,
+          boxLabel: `얼티밋 홀덤 ${outcomeTxt} · ${s.player.name} · 칩 ${s.net >= 0 ? '+' : ''}${s.net}`,
+          data: { deck: next.deck.slice(0, 9), ante: next.ante, trips: next.trips, play: next.play, folded: next.folded, net: s.net, outcome: s.outcome },
+          now,
+        }).catch((e) => console.warn('holdem replay', e?.message));
         if (s.player.cat >= 8 && s.outcome !== 'fold') {
           try {
             const { token, chatId } = getTelegramConfig();

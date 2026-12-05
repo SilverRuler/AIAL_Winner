@@ -303,6 +303,7 @@ export async function GET(request: NextRequest) {
       member: qMember || undefined,
       isPlaying: qPlaying,
       page: buildGachaPageLabel(qEngine, qMachineIdx, machineOps.suspended),
+      clientId: searchParams.get('cid') || undefined,
     });
     const activeUsersCount = getActivePresenceCount();
 

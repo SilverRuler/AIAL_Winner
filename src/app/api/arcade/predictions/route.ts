@@ -89,9 +89,9 @@ function upcoming(now: number) {
   return list.slice(0, 3);
 }
 
-/** 지난 라운드 (마감된 것 전부, 최신순) — ?history=1&page=0&mine=1 (2026-12-05) */
+/** 지난 라운드 (마감된 것 전부, 최신순) — ?history=1&page=0&size=3&mine=1 (2026-12-05) */
 const HISTORY_PAGE = 8;
-async function history(db: Db, now: number, member: string, page: number, mine: boolean) {
+async function history(db: Db, now: number, member: string, page: number, mine: boolean, size = HISTORY_PAGE) {
   const upcomingIds = new Set(upcoming(now).map((o) => roundId(o.date, o.slot)));
   let rounds = ((await db.collection('prediction_rounds').find({}, { projection: { _id: 0 } }).toArray()) as any[]).filter((r) => !upcomingIds.has(r.id));
   if (mine) {
@@ -101,7 +101,7 @@ async function history(db: Db, now: number, member: string, page: number, mine: 
   const key = (r: any) => `${r.date}_${SLOTS.indexOf(r.slot)}`;
   rounds.sort((a, b) => (key(a) < key(b) ? 1 : -1));
   const total = rounds.length;
-  const slice = rounds.slice(page * HISTORY_PAGE, page * HISTORY_PAGE + HISTORY_PAGE);
+  const slice = rounds.slice(page * size, page * size + size);
   const bets = (await db.collection('prediction_bets').find({ roundId: { $in: slice.map((r) => r.id) } }).sort({ createdAt: 1 }).toArray()) as any[];
   const items = slice.map((r) => {
     const rb = bets.filter((b) => b.roundId === r.id);
@@ -136,7 +136,7 @@ async function history(db: Db, now: number, member: string, page: number, mine: 
       bets: rb.map((b) => ({ member: b.member, choice: b.choice, amount: b.amount, settled: !!b.settled, payout: b.payout || 0, hit: !!b.hit, refunded: !!b.refunded })),
     };
   });
-  return { total, page, pageSize: HISTORY_PAGE, items };
+  return { total, page, pageSize: size, items };
 }
 
 export async function GET(request: NextRequest) {
@@ -147,7 +147,7 @@ export async function GET(request: NextRequest) {
   const member = new URL(request.url).searchParams.get('member') || '';
   const sp = new URL(request.url).searchParams;
   if (sp.get('history')) {
-    const h = await history(db, now, member, Math.max(0, Math.floor(Number(sp.get('page')) || 0)), sp.get('mine') === '1' && isMemberName(member));
+    const h = await history(db, now, member, Math.max(0, Math.floor(Number(sp.get('page')) || 0)), sp.get('mine') === '1' && isMemberName(member), Math.min(20, Math.max(1, Math.floor(Number(sp.get('size')) || HISTORY_PAGE))));
     return jsonNoStore({ success: true, serverNow: now, ...h });
   }
   const open = upcoming(now);

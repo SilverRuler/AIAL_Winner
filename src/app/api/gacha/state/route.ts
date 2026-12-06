@@ -1,3 +1,4 @@
+import { loadCutRopes } from '@/lib/cutRope';
 import { NextRequest, NextResponse } from 'next/server';
 import { getClaimedMembers } from '@/lib/memberClaim';
 import { getDatabase } from '@/lib/mongodb';
@@ -322,10 +323,17 @@ export async function GET(request: NextRequest) {
     const totalLogCountOut = totalLogCount >= 0 ? totalLogCount : allTotalLogCount;
     const allRecentLogs = (allRecentLogsRaw as any[]).map(formatLogDoc);
 
+    // 🧵 12-07 대형 뽑기 줄 끊기: 줄 체력 (기계 위 게이지 — 구경만 해도 항상 보임)
+    let cutRopes: Record<number, any> = {};
+    try {
+      if (db) cutRopes = await loadCutRopes(db, nowMs);
+    } catch {}
+
     return NextResponse.json(
       {
         success: true,
         serverNow: nowMs,
+        cutRopes,
         activeUsersCount,
         viewers: getGachaViewers(),
         claimedMembers: getClaimedMembers(searchParams.get('cid')),

@@ -76,6 +76,8 @@ export function winKey(w: any): string | null {
   return null;
 }
 
+const MEAL_TITLE_FROM = '2026-12-04'; // 12-06: 식사 칭호 4종 집계 시작일
+
 async function computeStats(db: Db, member: string) {
   const [wins, myMeals, attend, hits, tradeWins] = await Promise.all([
     db.collection('gacha_wins').find({ member }, { projection: { boxId: 1, boxLabel: 1, rarity: 1, createdAt: 1 } }).toArray(),
@@ -144,7 +146,8 @@ async function computeStats(db: Db, member: string) {
     mealWins: myMeals.filter((m: any) => m.isWinner).length,
     ...(() => {
       // 12-06 끼니별 우승 · 하루 세 끼 모두 우승한 날 (같은 끼니에 여러 장이 우승이어도 1번으로)
-      const won = [...new Set(myMeals.filter((m: any) => m.isWinner).map((m: any) => `${m.date}|${m.slot}`))];
+      //  오늘의 신 · 아침/점심/저녁의 신 칭호는 2026-12-04 아침부터 센다
+      const won = [...new Set(myMeals.filter((m: any) => m.isWinner && String(m.date) >= MEAL_TITLE_FROM).map((m: any) => `${m.date}|${m.slot}`))];
       const mealSlotWins: Record<string, number> = {};
       const byDay: Record<string, Set<string>> = {};
       for (const k of won) {

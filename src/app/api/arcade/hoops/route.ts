@@ -6,7 +6,7 @@ import { getAllMemberTicketBalances, grantGachaTickets, recordGachaLog, releaseD
 /**
  * 🏀 로비 농구 슈팅 머신 (2026-12-06)
  *  - 가챠권 1장 = 30초 한 판 (하루 5판). 골 1개 2점, 마지막 10초는 3점.
- *  - 점수 보상: 40↑ 4장 · 30↑ 3장 · 22↑ 2장 · 14↑ 1장
+ *  - 점수 보상: 30↑ 4장 · 20↑ 3장 · 10↑ 2장 · 6↑ 1장 (12-06 낮춤)
  *  - 물리는 브라우저(Unity)에서 돌고 결과를 보고한다 → 서버는 시간(30초 이상)·점수 상한(던진 수×3)만 확인.
  *  POST {action:'start'} → {id} · POST {action:'finish', id, score, made, shots}
  *  GET ?member= → 오늘 판 수
@@ -15,10 +15,10 @@ export const dynamic = 'force-dynamic';
 const DAILY = 5;
 const GAME_MS = 30_000;
 const TIERS: [number, number][] = [
-  [40, 4],
-  [30, 3],
-  [22, 2],
-  [14, 1],
+  [30, 4],
+  [20, 3],
+  [10, 2],
+  [6, 1],
 ];
 const rewardOf = (s: number) => TIERS.find(([th]) => s >= th)?.[1] || 0;
 type Run = { member: string; start: number };

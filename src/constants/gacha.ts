@@ -83,8 +83,8 @@ export const GACHA_SLOT_BOX_DIMS = [
   { w: 0.34, h: 0.34, d: 0.34, mass: 0.30 }, // #15 캡슐토이(캡슐)
   { w: 0.96, h: 0.44, d: 1.36, mass: 1.40 }, // #16 회전판 크레인 (대표값 · 실제 인형 규격은 자리별 스킨)
   { w: 0.52, h: 0.40, d: 0.52, mass: 1.20 }, // #17 기믹 크레인 (대표값 · 실제 규격은 자리별 기믹)
-  { w: 1.998, h: 0.84, d: 3.0, mass: 3.0 }, // #18 보아 핸콕(크레인) — 대형 인형 (12-06 ×1.5, 실제 크기 ×0.75: 약 1.5 × 2.25)
-  { w: 2.079, h: 0.84, d: 3.0, mass: 3.0 }, // #19 알베도(크레인) — 대형 인형
+  { w: 2.997, h: 1.15, d: 4.5, mass: 3.0 }, // #18 보아 핸콕 — 12-07 가위 컷: 매달린 대형 인형 1개 (×0.75: 폭 약 2.2 · 키 약 3.4)
+  { w: 3.119, h: 1.15, d: 4.5, mass: 3.0 }, // #19 알베도 — 12-07 가위 컷
 ] as const;
 
 /** #16 회전판 크레인: 인형 기계와 같은 4집게 + 천천히 도는 원판 위의 인형 5개 */
@@ -106,7 +106,7 @@ export function isSpecialSlot(slotIndex: number): boolean {
 export function isBigCraneSlot(slotIndex: number): boolean {
   return slotIndex === 17 || slotIndex === 18;
 }
-export const BIG_CRANE_COUNT = 3; // 12-06: 인형 ×1.5 → 3개 (뒤 가로 · 오른쪽 세로 · 가운데 위에 하나 더)
+export const BIG_CRANE_COUNT = 1; // 12-07: 가위 컷 — 아주 큰 인형 1개 (매달린 자세는 Unity 가 그림)
 
 export function isPlushSlot(slotIndex: number): boolean {
   return slotIndex === 1 || slotIndex === 4 || slotIndex === 7 || slotIndex === 10 || slotIndex === 12 || isSpecialSlot(slotIndex) || isBigCraneSlot(slotIndex);
@@ -358,9 +358,7 @@ export function getPlushMoundPose(
     // 12-06 대형 인형 3개 (×1.5): 뒤쪽 가로로 하나 · 오른쪽 세로로 하나 · 그 위에 비스듬히 하나 (배출구 쪽은 비움)
     // [x, z, yaw°, 층]
     const BIG_SEATS: Array<[number, number, number, number]> = [
-      [-0.68, -0.98, 90, 0],
-      [1.1, 0.28, 180, 0],
-      [0.6, -0.5, 30, 1],
+      [0, -0.25, 0, 0],
     ];
     const [bx, bz, deg, layer] = BIG_SEATS[((Math.floor(seatIndex || 0) % BIG_SEATS.length) + BIG_SEATS.length) % BIG_SEATS.length];
     const { h: bh } = getBoxDimensions(safeSlot);
@@ -582,8 +580,8 @@ export const GACHA_SLOT_DIFFICULTY_TEXT = [
   '난이도 - (캡슐토이)',
   '난이도 7 (회전판)',
   '난이도 8.5 (기믹)',
-  '난이도 8 (대형 인형)',
-  '난이도 8 (대형 인형)',
+  '난이도 8 (가위 컷)',
+  '난이도 8 (가위 컷)',
 ] as const;
 
 export function getMachineLabel(machineIndex: number): string {

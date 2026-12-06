@@ -58,8 +58,10 @@ async function loadShared(db: Db): Promise<GachaSharedRaw> {
     db.collection('meals').find({ isWinner: true }, { projection: { member: 1 } }).toArray(),
     db.collection('reward_applications').find({ status: { $ne: 'rejected' } }, { projection: { member: 1, requestedWins: 1 } }).toArray(),
     db.collection('gacha_win_exchanges').find({}, { projection: { member: 1, winsUsed: 1 } }).toArray(),
-    db
-      .collection('gacha_logs')
+    // 12-07: 3일 지난 로그는 gacha_logs_archive 로 옮겨지므로 미니게임 당첨은 두 곳에서 모아 최근 300건
+    Promise.all((['gacha_logs', 'gacha_logs_archive'] as const).map((COL) =>
+db
+      .collection(COL)
       .find(
         {
           $or: [
@@ -72,7 +74,8 @@ async function loadShared(db: Db): Promise<GachaSharedRaw> {
       )
       .sort({ createdAt: -1 })
       .limit(300)
-      .toArray(),
+      .toArray()
+    )).then(([a, b]) => [...a, ...b].sort((x: any, y: any) => (y.createdAt || 0) - (x.createdAt || 0)).slice(0, 300)),
     db.collection('gacha_logs').find({}, { projection: logProjection }).sort({ createdAt: -1, _id: -1 }).limit(10).toArray(),
     db.collection('gacha_logs').estimatedDocumentCount(),
     db.collection('gacha_seasons').findOne({ _id: 'current' as any }),

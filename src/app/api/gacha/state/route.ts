@@ -1,4 +1,5 @@
 import { loadCutRopes } from '@/lib/cutRope';
+import { archiveOldGachaLogsSoon, LOG_MACHINE_VIEW_MAX } from '@/lib/gachaLogArchive';
 import { NextRequest, NextResponse } from 'next/server';
 import { getClaimedMembers } from '@/lib/memberClaim';
 import { getDatabase } from '@/lib/mongodb';
@@ -320,7 +321,9 @@ export async function GET(request: NextRequest) {
         typeof doc.meta?.machineIndex === 'number' ? doc.meta.machineIndex : undefined,
     });
     const recentLogs = (recentLogsRaw as any[]).map(formatLogDoc);
-    const totalLogCountOut = totalLogCount >= 0 ? totalLogCount : allTotalLogCount;
+    const totalLogCountOut = totalLogCount >= 0 ? Math.min(LOG_MACHINE_VIEW_MAX, totalLogCount) : allTotalLogCount;
+    // 🗂️ 12-07: 3일 지난 로그는 보관함으로 (10분에 한 번, 응답은 기다리지 않음)
+    archiveOldGachaLogsSoon(db, nowMs);
     const allRecentLogs = (allRecentLogsRaw as any[]).map(formatLogDoc);
 
     // 🧵 12-07 대형 뽑기 줄 끊기: 줄 체력 (기계 위 게이지 — 구경만 해도 항상 보임)

@@ -250,8 +250,8 @@ export const GACHA_MINIGAME_LABELS: Record<GachaMinigameKey, string> = {
   trade: '모의투자',
   holdem: '얼티밋 홀덤',
   darts: '다트',
-  bigdoll: '란기쿠 인형(대형)',
-  bigreze: '레제 수영복 피규어(대형)',
+  bigdoll: '란기쿠 인형(도어락)',
+  bigreze: '레제 수영복 인형(도어락)',
 };
 
 const gOpsCache = globalThis as unknown as {

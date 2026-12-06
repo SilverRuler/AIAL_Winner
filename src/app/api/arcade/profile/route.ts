@@ -34,6 +34,7 @@ interface Stats {
   predictHits: number;
   tradeWins: number;
   byKey: Record<string, number>;
+  season2Prizes: number; // 12-06 시즌2(2026-12-03~) 뽑기 획득 수 (크레인·밀판·캡슐토이·메달 푸셔·도어락 — 777 잭팟·운영자 지급 제외)
 }
 
 export const ACHIEVEMENTS: { id: string; label: string; desc: string; goal: (s: Stats) => [number, number] }[] = [
@@ -55,9 +56,15 @@ export const ACHIEVEMENTS: { id: string; label: string; desc: string; goal: (s: 
   { id: 'collector', label: '수집가', desc: '도감 10칸 채우기', goal: (s) => [s.collectionKinds, 10] },
   { id: 'prophet', label: '예언자', desc: '식사배틀 우승 예측 3번 적중', goal: (s) => [s.predictHits, 3] },
   { id: 'investor', label: '투자의 신', desc: '모의투자 주간 1위', goal: (s) => [s.tradeWins, 1] },
-  { id: 'bigdoll', label: '정확히 10.00', desc: '란기쿠 인형(대형) 획득', goal: (s) => [s.byKey.bigdoll || 0, 1] },
-  { id: 'bigreze', label: '한여름의 10.00', desc: '레제 수영복 피규어(대형) 획득', goal: (s) => [s.byKey.bigreze || 0, 1] },
-  { id: 'bigdoll_both', label: '대형 컬렉터', desc: '대형 피규어 2종 모두 획득', goal: (s) => [(s.byKey.bigdoll ? 1 : 0) + (s.byKey.bigreze ? 1 : 0), 2] },
+  { id: 'gacha_50', label: '가챠 중수', desc: '시즌2 뽑기 50개 획득', goal: (s) => [s.season2Prizes, 50] },
+  { id: 'gacha_100', label: '가챠 고수', desc: '시즌2 뽑기 100개 획득', goal: (s) => [s.season2Prizes, 100] },
+  { id: 'gacha_150', label: '가챠 삽고수', desc: '시즌2 뽑기 150개 획득', goal: (s) => [s.season2Prizes, 150] },
+  { id: 'gacha_200', label: '가챠 초고수', desc: '시즌2 뽑기 200개 획득', goal: (s) => [s.season2Prizes, 200] },
+  { id: 'bigdoll', label: '정확히 10.00', desc: '란기쿠 인형(도어락) 획득', goal: (s) => [s.byKey.bigdoll || 0, 1] },
+  { id: 'bigreze', label: '한여름의 10.00', desc: '레제 수영복 인형(도어락) 획득', goal: (s) => [s.byKey.bigreze || 0, 1] },
+  { id: 'big_hancock', label: '해적 여제', desc: '보아 핸콕(크레인) 획득', goal: (s) => [s.byKey.m17 || 0, 1] },
+  { id: 'big_albedo', label: '수호자 총괄', desc: '알베도(크레인) 획득', goal: (s) => [s.byKey.m18 || 0, 1] },
+  { id: 'bigdoll_both', label: '대형 컬렉터', desc: '도어락 인형 2종 모두 획득', goal: (s) => [(s.byKey.bigdoll ? 1 : 0) + (s.byKey.bigreze ? 1 : 0), 2] },
 ];
 
 /** gacha_wins 한 건 → 도감 칸 키 */
@@ -76,11 +83,12 @@ export function winKey(w: any): string | null {
   return null;
 }
 
+const SEASON2_FROM = Date.parse('2026-12-03T00:00:00+09:00'); // 12-06: 가챠 중수~초고수 집계 시작 (가챠 시즌2)
 const MEAL_TITLE_FROM = '2026-12-04'; // 12-06: 식사 칭호 4종 집계 시작일
 
 async function computeStats(db: Db, member: string) {
   const [wins, myMeals, attend, hits, tradeWins] = await Promise.all([
-    db.collection('gacha_wins').find({ member }, { projection: { boxId: 1, boxLabel: 1, rarity: 1, createdAt: 1 } }).toArray(),
+    db.collection('gacha_wins').find({ member }, { projection: { boxId: 1, boxLabel: 1, rarity: 1, createdAt: 1, adminGrant: 1 } }).toArray(),
     db.collection('meals').find({ member }, { projection: { date: 1, slot: 1, isWinner: 1 } }).toArray(),
     db.collection('gacha_attendance').find({ member }, { projection: { date: 1 } }).toArray(),
     db.collection('prediction_bets').countDocuments({ member, hit: true }),
@@ -143,6 +151,7 @@ async function computeStats(db: Db, member: string) {
     attendStreak = Math.max(attendStreak, run);
   }
   const stats: Stats = {
+    season2Prizes: wins.filter((w: any) => !w.adminGrant && Number(w.createdAt) >= SEASON2_FROM && (() => { const k = winKey(w); return !!k && k !== 'slot777'; })()).length,
     mealWins: myMeals.filter((m: any) => m.isWinner).length,
     ...(() => {
       // 12-06 끼니별 우승 · 하루 세 끼 모두 우승한 날 (같은 끼니에 여러 장이 우승이어도 1번으로)
@@ -206,8 +215,8 @@ export async function GET(request: NextRequest) {
   const collection = [
     ...Array.from({ length: GACHA_TOTAL_SLOTS }, (_, i) => ({ key: `m${i}`, label: String(GACHA_SLOT_LABELS[i] || `#${i + 1}`) })),
     { key: 'slot777', label: '777 슬롯머신 잭팟' },
-    { key: 'bigdoll', label: '란기쿠 인형(대형)' },
-    { key: 'bigreze', label: '레제 수영복 피규어(대형)' },
+    { key: 'bigdoll', label: '란기쿠 인형(도어락)' },
+    { key: 'bigreze', label: '레제 수영복 인형(도어락)' },
     ...MEDAL_TYPES.map((t) => ({ key: t.key, label: `${t.name} 캡슐 · 메달 푸셔` })),
   ].map((c) => ({ ...c, count: stats.byKey[c.key] || 0, firstAt: firstAt[c.key] || null, gold: rarityBy[c.key]?.gold || 0, rainbow: rarityBy[c.key]?.rainbow || 0 }));
   const achievements = ACHIEVEMENTS.map((a) => {

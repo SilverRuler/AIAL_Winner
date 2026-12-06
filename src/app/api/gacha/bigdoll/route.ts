@@ -13,13 +13,13 @@ import type { GachaWinRecord } from '@/types/gacha';
  *    누른 시각은 화면이 보낸 값을 쓰되 서버 기준 [지금-0.4초, 지금] 안으로 제한 (다트와 같은 방식).
  */
 export const dynamic = 'force-dynamic';
-const COST = 5;
+const COST = 1; // 12-06: 5장 → 1장
 const REWARD_SOL = 0.008;
 // 12-06: 기계 2대 — 란기쿠(숫자 속도 0.8배로 느리게: 5→15 에 6.25초) · 레제 수영복(5초). 웹 BigDollStage.tsx BIG_DOLLS 와 같아야 한다.
 type DollCfg = { doll: 'rangiku' | 'reze'; key: 'bigdoll' | 'bigreze'; name: string; halfMs: number };
 const DOLLS: Record<string, DollCfg> = {
-  rangiku: { doll: 'rangiku', key: 'bigdoll', name: '란기쿠 인형(대형)', halfMs: 6_250 },
-  reze: { doll: 'reze', key: 'bigreze', name: '레제 수영복 피규어(대형)', halfMs: 5_000 },
+  rangiku: { doll: 'rangiku', key: 'bigdoll', name: '란기쿠 인형(도어락)', halfMs: 6_250 },
+  reze: { doll: 'reze', key: 'bigreze', name: '레제 수영복 인형(도어락)', halfMs: 5_000 },
 };
 const dollOf = (v: unknown): DollCfg => DOLLS[String(v || '')] || DOLLS.rangiku;
 const LO = 500, SPAN = 1000; // 표시 5.00 ~ 15.00

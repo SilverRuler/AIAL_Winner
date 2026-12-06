@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 
 const validIdx = (v: unknown) => {
   const n = Number(v);
-  return Number.isInteger(n) && n >= 0 && n <= GACHA_MACHINE_COUNT + 9 ? n : -1; // 26 = 레제 수영복(대형), 17 = 메달 푸셔, 18~21 = 777·짱켄맨·파친코·룰렛, 22 = 얼티밋 홀덤, 24 = 다트, 25 = 란기쿠 인형(대형) 응원 채널
+  return Number.isInteger(n) && n >= 0 && n <= GACHA_MACHINE_COUNT + 9 ? n : -1; // 12-06 기계 19대: 17 = 메달 푸셔, 18~26 = 미니게임, 27·28 = #18 보아 핸콕 · #19 알베도 크레인 (웹 machineCheerChannel) · 26 = 레제 수영복(도어락), 17 = 메달 푸셔, 18~21 = 777·짱켄맨·파친코·룰렛, 22 = 얼티밋 홀덤, 24 = 다트, 25 = 란기쿠 인형(대형) 응원 채널
 };
 
 export async function GET(request: NextRequest) {

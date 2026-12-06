@@ -44,10 +44,10 @@ export const GACHA_PHYSICS = {
   LOCK_TTL_MS: 25 * 1000,
 };
 
-export const GACHA_SLOT_X = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const;
-export const GACHA_TOTAL_SLOTS = 17;
+export const GACHA_SLOT_X = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const;
+export const GACHA_TOTAL_SLOTS = 19; // 12-06: #18 보아 핸콕(크레인) · #19 알베도(크레인) 대형 인형 크레인 추가
 export const GACHA_MACHINE_COUNT = GACHA_TOTAL_SLOTS;
-export const GACHA_ALL_SLOT_INDICES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] as const;
+export const GACHA_ALL_SLOT_INDICES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] as const;
 
 export type GachaMachineCategory = 'figure' | 'plush' | 'pusher' | 'capsule' | 'special';
 
@@ -83,6 +83,8 @@ export const GACHA_SLOT_BOX_DIMS = [
   { w: 0.34, h: 0.34, d: 0.34, mass: 0.30 }, // #15 캡슐토이(캡슐)
   { w: 0.96, h: 0.44, d: 1.36, mass: 1.40 }, // #16 회전판 크레인 (대표값 · 실제 인형 규격은 자리별 스킨)
   { w: 0.52, h: 0.40, d: 0.52, mass: 1.20 }, // #17 기믹 크레인 (대표값 · 실제 규격은 자리별 기믹)
+  { w: 1.332, h: 0.56, d: 2.0, mass: 2.2 }, // #18 보아 핸콕(크레인) — 대형 인형 (실제 크기 ×0.75: 약 1.0 × 1.5)
+  { w: 1.386, h: 0.56, d: 2.0, mass: 2.2 }, // #19 알베도(크레인) — 대형 인형
 ] as const;
 
 /** #16 회전판 크레인: 인형 기계와 같은 4집게 + 천천히 도는 원판 위의 인형 5개 */
@@ -100,8 +102,14 @@ export function isSpecialSlot(slotIndex: number): boolean {
   return isTurntableSlot(slotIndex) || isGimmickSlot(slotIndex);
 }
 
+/** 🧸 12-06 대형 인형 크레인 (#18 보아 핸콕 · #19 알베도): 인형 기계와 같은 4집게, 사람만 한 인형 4개로 꽉 찬 기계 */
+export function isBigCraneSlot(slotIndex: number): boolean {
+  return slotIndex === 17 || slotIndex === 18;
+}
+export const BIG_CRANE_COUNT = 4;
+
 export function isPlushSlot(slotIndex: number): boolean {
-  return slotIndex === 1 || slotIndex === 4 || slotIndex === 7 || slotIndex === 10 || slotIndex === 12 || isSpecialSlot(slotIndex);
+  return slotIndex === 1 || slotIndex === 4 || slotIndex === 7 || slotIndex === 10 || slotIndex === 12 || isSpecialSlot(slotIndex) || isBigCraneSlot(slotIndex);
 }
 
 export function isPusherSlot(slotIndex: number): boolean {
@@ -179,7 +187,7 @@ export const PUSHER_TOTAL_COUNT = PUSHER_DECK_COUNT + PUSHER_PIT_COUNT; // 28개
 export const PUSHER_CAPSULE_RADIUS = 0.165;
 export const PUSHER_CAPSULE_HEIGHT = 0.28;
 export const PUSHER_DECK_Y = 0.36;           // 밀판 하단 고정 선반 윗면 Y
-export const PUSHER_DECK_FRONT_Z = 0.976;    // 2026-12-04 밑판 길이 +20% (0.50→0.976).     // 이 Z를 넘어가면 좌전방 WIN 배출구로 낙하
+export const PUSHER_DECK_FRONT_Z = 0.405;    // 2026-12-06 밑판 길이 -20% (뒤 끝 -1.88 고정, 길이 2.856→2.285, 앞 끝 0.976→0.405). 이 Z를 넘어가면 좌전방 WIN 배출구로 낙하
 export const PUSHER_BARRICADE_X = -0.41;     // 좌측 밀판·투입구 vs 우측 캡슐존 사이 ㅣ 바리케이트
 export const PUSHER_BARRICADE_H = 1.24;
 export const PUSHER_SLIDER_WIDTH = 1.24;
@@ -211,6 +219,7 @@ export function getPokemonCapsuleInfo(seatIndex: number, label?: string) {
 
 export function getMachineFullItemCount(slotIndex: number): number {
   if (isPusherSlot(slotIndex)) return PUSHER_TOTAL_COUNT;
+  if (isBigCraneSlot(slotIndex)) return BIG_CRANE_COUNT;
   if (isPlushSlot(slotIndex)) return PLUSH_MOUND_COUNT;
   return 1;
 }
@@ -258,14 +267,15 @@ function buildPusherCapsuleLayout28(): readonly PusherSeat[] {
 
   // 1) 좌측 밀판 위 기본 8개 캡슐 (앞줄 3 + 중줄 3 + 뒷줄 2, 배출구 경계 +0.50 직전에 아슬아슬하게 배치)
   const deckCoords: Array<[number, number, number]> = [
-    [-1.46,  0.34,   12],
-    [-1.10,  0.35,  -18],
-    [-0.74,  0.34,   25],
-    [-1.42,  0.00,  -30],
-    [-1.08, -0.01,   15],
-    [-0.75,  0.01,  -12],
-    [-1.28, -0.34,   28],
-    [-0.92, -0.34,  -22],
+    // 12-06: 밑판이 짧아져(앞 끝 0.405) 세 줄 모두 0.10 뒤로 — 앞줄은 예전처럼 끝에서 캡슐 반지름만큼 안쪽
+    [-1.46,  0.24,   12],
+    [-1.10,  0.25,  -18],
+    [-0.74,  0.24,   25],
+    [-1.42, -0.10,  -30],
+    [-1.08, -0.11,   15],
+    [-0.75, -0.09,  -12],
+    [-1.28, -0.44,   28],
+    [-0.92, -0.44,  -22],
   ];
   deckCoords.forEach(([x, z, deg]) => add(x, deckY, z, deg));
 
@@ -344,6 +354,23 @@ export function getPlushMoundPose(
       quaternion: [0, Number(Math.sin(tYaw / 2).toFixed(4)), 0, Number(Math.cos(tYaw / 2).toFixed(4))],
     };
   }
+  if (isBigCraneSlot(safeSlot)) {
+    // 대형 인형 4개: 뒤쪽 두 줄 + 오른쪽 앞 + 왼쪽 뒤(배출구 뒤) — 길게 누워서 바닥을 거의 채움. 가운데 앞은 비워 둔다
+    const BIG_SEATS: Array<[number, number, number]> = [
+      [0.02, -0.95, 6],
+      [1.2, -0.92, -8],
+      [1.2, 0.86, 172],
+      [-1.17, -0.82, -4],
+    ];
+    const [bx, bz, deg] = BIG_SEATS[((Math.floor(seatIndex || 0) % BIG_SEATS.length) + BIG_SEATS.length) % BIG_SEATS.length];
+    const { h: bh } = getBoxDimensions(safeSlot);
+    const by = PLUSH_FLOOR_Y + (bh * PLUSH_MOUND_SCALE) / 2 + 0.02;
+    const yaw = (deg * Math.PI) / 180;
+    return {
+      position: [bx, Number(by.toFixed(3)), bz],
+      quaternion: [0, Number(Math.sin(yaw / 2).toFixed(4)), 0, Number(Math.cos(yaw / 2).toFixed(4))],
+    };
+  }
   if (isGimmickSlot(safeSlot)) {
     // 기믹 상품은 실제 규격 그대로 (인형 축소 배율 없음)
     const g = getGimmickSeat(seatIndex);
@@ -399,6 +426,7 @@ export function getSandboxRedBarHalfZ(machineIndex: number): number {
 export const GACHA_COLOR_THEMES: GachaColorTheme[] = [
   'purple', 'rose', 'cyan', 'gold', 'rose', 'rose',
   'cyan', 'cyan', 'cyan', 'purple', 'gold', 'purple', 'rose', 'gold', 'rose', 'purple', 'gold',
+  'rose', 'purple', // 12-06 #18 보아 핸콕 · #19 알베도
 ];
 
 export const GACHA_DEFAULT_REWARD_AMOUNT = 0.01;
@@ -416,6 +444,7 @@ export const scaleGachaSol = (sol: number) => Number((sol * GACHA_SOL_SCALE).toF
 export const GACHA_SLOT_REWARD_AMOUNTS = [
   0.0015, 0.001, 0.0025, 0.001, 0.001, 0.002,
   0.0025, 0.001, 0.002, 0.003, 0.001, 0.0015, 0.001, 0.001, 0.005, 0.002, 0.002,
+  0.02, 0.02, // 12-06 #18 보아 핸콕 · #19 알베도 (대형 인형 크레인, 시즌2 지급 0.002 SOL)
 ] as const;
 
 /**
@@ -509,6 +538,8 @@ export const GACHA_SLOT_LABELS = [
   '캡슐토이 가챠 #15',
   '회전판 크레인 #16',
   '기믹 크레인 #17',
+  '보아 핸콕(크레인) #18',
+  '알베도(크레인) #19',
 ] as const;
 
 export const GACHA_SLOT_SHORT_LABELS = [
@@ -529,6 +560,8 @@ export const GACHA_SLOT_SHORT_LABELS = [
   '15.캡슐토이(캡슐)',
   '16.회전판(신규)',
   '17.기믹(신규)',
+  '18.보아 핸콕(크레인)',
+  '19.알베도(크레인)',
 ] as const;
 
 export const GACHA_SLOT_DIFFICULTY_TEXT = [
@@ -549,6 +582,8 @@ export const GACHA_SLOT_DIFFICULTY_TEXT = [
   '난이도 - (캡슐토이)',
   '난이도 7 (회전판)',
   '난이도 8.5 (기믹)',
+  '난이도 8 (대형 인형)',
+  '난이도 8 (대형 인형)',
 ] as const;
 
 export function getMachineLabel(machineIndex: number): string {
@@ -618,7 +653,7 @@ export function createSingleMachineItems(machineIndex: number, nowTs = Date.now(
   }
   if (isPlushSlot(safeSlot)) {
     return applyMachineRarity(
-      Array.from({ length: PLUSH_MOUND_COUNT }, (_, seatIdx) => createBoxForSlot(safeSlot, nowTs + seatIdx, seatIdx))
+      Array.from({ length: isBigCraneSlot(safeSlot) ? BIG_CRANE_COUNT : PLUSH_MOUND_COUNT }, (_, seatIdx) => createBoxForSlot(safeSlot, nowTs + seatIdx, seatIdx))
     );
   }
   return applyMachineRarity([createBoxForSlot(safeSlot, nowTs, 0)]);

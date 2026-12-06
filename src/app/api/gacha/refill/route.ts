@@ -7,6 +7,8 @@ import {
   getMachineDocId,
   getMachineLabel,
   isPlushSlot,
+  isBigCraneSlot,
+  BIG_CRANE_COUNT,
   normalizeMachineIndex,
   PLUSH_MOUND_COUNT,
 } from '@/constants/gacha';
@@ -57,7 +59,7 @@ export async function POST(request: NextRequest) {
       const machineLabel = getMachineLabel(idx);
       const existing = (await col.findOne({ _id: docId as any })) as any;
       const existingCount = Array.isArray(existing?.items) ? existing.items.length : 0;
-      const targetFullCount = isPlushSlot(idx) ? PLUSH_MOUND_COUNT : 1;
+      const targetFullCount = isBigCraneSlot(idx) ? BIG_CRANE_COUNT : isPlushSlot(idx) ? PLUSH_MOUND_COUNT : 1; // 12-06 대형 인형 크레인은 4개
       if (existingCount >= targetFullCount) continue;
 
       const freshItems = createSingleMachineItems(idx, now + idx * 10);

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { saveGameReplay } from '@/lib/gachaReplay';
 import { getDatabase } from '@/lib/mongodb';
 import {
+  isAdminAuthorized,
   getAllMemberTicketBalances,
   getGachaMachineOps,
   getLatestScheduledCheckpoint,
@@ -214,6 +215,17 @@ export async function POST(request: NextRequest) {
         dailyBuy: { used: Number(quotaDoc?.count) || 0, limit: MEDAL_DAILY_TICKET_LIMIT },
         config: { medalsPerTicket: MEDALS_PER_TICKET, prizeReward: MEDAL_PRIZE_REWARD, prizeDailyLimit: MEDAL_DAILY_PRIZE_LIMIT },
       });
+    }
+
+    // 📦 12-07 관리자: 상품 캡슐 리필 + 원위치 (3개를 새로 놓는다 · 메달 더미는 그대로). 누가 이용 중이면 거절
+    if (action === 'admin_refill') {
+      if (!isAdminAuthorized(request, body)) return NextResponse.json({ success: false, message: '관리자 권한이 필요합니다.' }, { status: 401 });
+      const doc = await loadDoc(db, now);
+      if (doc.lock && doc.lock.expiresAt > now) return NextResponse.json({ success: false, message: `지금 ${doc.lock.member}님이 이용 중이라 리필할 수 없어요.` }, { status: 409 });
+      const prizes = Array.from({ length: PRIZE_COUNT }, (_, i) => newPrize(now, i));
+      await db.collection(COLL).updateOne({ _id: MACHINE_ID as any }, { $set: { prizes, updatedAt: now } });
+      await recordGachaLog(db, { type: 'admin_refill' as any, member: '관리자', message: '📦 운영자(관리자)가 메달 푸셔 상품 캡슐을 리필·원위치했습니다!', meta: { game: 'medal' }, createdAt: now });
+      return NextResponse.json({ success: true, message: '📦 메달 푸셔 상품 캡슐 3개를 리필·원위치했습니다.' });
     }
 
     if (!member) return NextResponse.json({ success: false, message: '멤버 정보가 필요합니다.' }, { status: 400 });

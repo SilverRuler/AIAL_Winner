@@ -304,6 +304,7 @@ export async function GET(request: NextRequest) {
       machineIndex: qMachineIdx,
       member: qMember || undefined,
       isPlaying: qPlaying,
+      view: (searchParams.get('view') || '').trim() || undefined,
       page: buildGachaPageLabel(qEngine, qMachineIdx, machineOps.suspended),
       clientId: searchParams.get('cid') || undefined,
     });

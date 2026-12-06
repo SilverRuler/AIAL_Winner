@@ -11,6 +11,8 @@ export interface PresenceRecord {
   page: string;
   engine?: string;
   machineIndex?: number;
+  /** 12-07 지금 보고 있는 게임 화면 키 ('machine' | 'bigdoll' | 'slot' | 'medal' …) — 로비 아바타를 그 게임 앞에 세우기 위해 */
+  view?: string;
   member?: string;
   isPlaying: boolean;
   deviceType: 'Mobile' | 'PC';
@@ -95,6 +97,7 @@ export interface RecordPresenceInput {
   machineIndex?: number;
   member?: string;
   isPlaying?: boolean;
+  view?: string;
   preserveRecentGachaMs?: number;
   /** 브라우저(탭)별 고유 id — 있으면 IP+cid 로 따로 집계 (12-05: 같은 IP(회사 공유망)의 다른 사람이
    *  멤버 없이 폴링할 때 앞사람 이름을 물려받아 '접속 중'으로 남던 문제) */
@@ -165,6 +168,7 @@ export function recordPresence(request: NextRequest, input: RecordPresenceInput)
           ? existing?.machineIndex
           : undefined,
       member: cleanMember || (input.area === 'gacha' ? existing?.member : undefined),
+      view: typeof input.view === 'string' && /^[\w-]{1,24}$/.test(input.view) ? input.view : input.area === 'gacha' ? existing?.view : undefined,
       isPlaying: Boolean(input.isPlaying),
       deviceType,
       userAgentShort,
@@ -233,6 +237,7 @@ export interface GachaViewer {
   machineIndex: number | null;
   playing: boolean;
   lobby: boolean;
+  view: string | null;
 }
 
 export function getGachaViewers(): GachaViewer[] {
@@ -249,5 +254,6 @@ export function getGachaViewers(): GachaViewer[] {
     machineIndex: typeof e.machineIndex === 'number' ? e.machineIndex : null,
     playing: e.isPlaying,
     lobby: e.engine === 'Lobby',
+    view: e.view || null,
   }));
 }

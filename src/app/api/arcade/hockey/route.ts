@@ -178,20 +178,21 @@ export async function POST(request: NextRequest) {
     if (activeOf(me)) return jsonNoStore({ success: false, message: '이미 경기 중이에요.' }, 409);
     const q = await tryConsumeDailyQuota(db, me, 'hockey_ai', 1, AI_DAILY, now);
     if (!q.allowed) return jsonNoStore({ success: false, message: `오늘 AI 대전(하루 ${AI_DAILY}판)을 모두 했어요. 내일 다시 도전해 주세요!` }, 429);
-    for (const [k, a] of aiHub()) if (a.member === me) aiHub().delete(k);
+    // 12-07: AI 대전은 DB 에도 기록한다 — 서버가 재시작돼도 경기 중 이긴 보상이 사라지지 않게 (메모리만 쓰던 시절 재쫄님 3:2 승리 보상 누락)
     const aiId = `hkai_${now}_${Math.random().toString(36).slice(2, 7)}`;
-    aiHub().set(aiId, { member: me, start: now });
+    await db.collection('hockey_ai_games').updateMany({ member: me, status: 'open' }, { $set: { status: 'abandoned', endedAt: now } });
+    await db.collection('hockey_ai_games').insertOne({ _id: aiId as any, member: me, start: now, status: 'open' } as any);
     return jsonNoStore({ success: true, aiId, ai: { used: q.usedAfter, limit: AI_DAILY, reward: AI_REWARD } });
   }
   if (action === 'ai_finish') {
     const id = String(body.aiId || '');
-    const a = aiHub().get(id);
-    if (!a || a.member !== me) return jsonNoStore({ success: false, message: '끝났거나 없는 AI 대전이에요.' }, 404);
-    aiHub().delete(id);
-    const sc = Array.isArray(body.score) ? body.score.map((v: any) => Math.floor(Number(v)) || 0) : [0, 0];
-    const won = sc[0] >= TARGET && sc[1] < TARGET && now - a.start >= AI_MIN_MS;
     const db = await getDatabase();
     if (!db) return jsonNoStore({ success: false, message: 'DB 연결 실패' }, 500);
+    const sc = Array.isArray(body.score) ? body.score.map((v: any) => Math.floor(Number(v)) || 0) : [0, 0];
+    // open → done 으로 한 번만 (중복 지급 방지)
+    const a = (await db.collection('hockey_ai_games').findOneAndUpdate({ _id: id as any, member: me, status: 'open' }, { $set: { status: 'done', endedAt: now, score: sc } })) as any;
+    if (!a) return jsonNoStore({ success: false, message: '끝났거나 없는 AI 대전이에요.' }, 404);
+    const won = sc[0] >= TARGET && sc[1] < TARGET && now - a.start >= AI_MIN_MS;
     if (won) await grantGachaTickets(db, me, AI_REWARD);
     await recordGachaLog(db, {
       type: 'hockey' as any,

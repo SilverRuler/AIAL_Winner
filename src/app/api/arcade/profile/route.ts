@@ -22,6 +22,8 @@ const MEDAL_TYPES = [
 interface Stats {
   mealWins: number;
   mealCount: number;
+  mealSlotWins: Record<string, number>; // 12-06 끼니별 우승 수 (아침/점심/저녁)
+  mealSweeps: number; // 12-06 하루 아침·점심·저녁을 모두 우승한 날 수
   secondPlaces: number;
   doubleCatch: number;
   rainbow: number;
@@ -39,6 +41,10 @@ export const ACHIEVEMENTS: { id: string; label: string; desc: string; goal: (s: 
   { id: 'meal_10', label: '미식의 제왕', desc: '식사배틀 우승 10회', goal: (s) => [s.mealWins, 10] },
   { id: 'meal_20', label: '전설의 미식가', desc: '식사배틀 우승 20회', goal: (s) => [s.mealWins, 20] },
   { id: 'runner_up', label: '아슬아슬 전문', desc: '식사배틀 2등 5회', goal: (s) => [s.secondPlaces, 5] },
+  { id: 'meal_sweep', label: '오늘의 신', desc: '식사배틀 하루 아침·점심·저녁 모두 우승', goal: (s) => [s.mealSweeps, 1] },
+  { id: 'meal_breakfast', label: '아침의 신', desc: '식사배틀 아침 우승 누적 10회', goal: (s) => [s.mealSlotWins['아침'] || 0, 10] },
+  { id: 'meal_lunch', label: '점심의 신', desc: '식사배틀 점심 우승 누적 10회', goal: (s) => [s.mealSlotWins['점심'] || 0, 10] },
+  { id: 'meal_dinner', label: '저녁의 신', desc: '식사배틀 저녁 우승 누적 10회', goal: (s) => [s.mealSlotWins['저녁'] || 0, 10] },
   { id: 'regular', label: '꾸준한 식객', desc: '식사 30번 올리기', goal: (s) => [s.mealCount, 30] },
   { id: 'attend', label: '개근상', desc: '7일 연속 출석', goal: (s) => [s.attendStreak, 7] },
   { id: 'double', label: '더블 캐치', desc: '한 번에 상품 2개 이상 뽑기', goal: (s) => [s.doubleCatch, 1] },
@@ -136,6 +142,19 @@ async function computeStats(db: Db, member: string) {
   }
   const stats: Stats = {
     mealWins: myMeals.filter((m: any) => m.isWinner).length,
+    ...(() => {
+      // 12-06 끼니별 우승 · 하루 세 끼 모두 우승한 날 (같은 끼니에 여러 장이 우승이어도 1번으로)
+      const won = [...new Set(myMeals.filter((m: any) => m.isWinner).map((m: any) => `${m.date}|${m.slot}`))];
+      const mealSlotWins: Record<string, number> = {};
+      const byDay: Record<string, Set<string>> = {};
+      for (const k of won) {
+        const [d, sl] = k.split('|');
+        mealSlotWins[sl] = (mealSlotWins[sl] || 0) + 1;
+        (byDay[d] ||= new Set()).add(sl);
+      }
+      const mealSweeps = Object.values(byDay).filter((st) => st.has('아침') && st.has('점심') && st.has('저녁')).length;
+      return { mealSlotWins, mealSweeps };
+    })(),
     mealCount: myMeals.length,
     secondPlaces,
     doubleCatch,

@@ -64,7 +64,7 @@ export const ACHIEVEMENTS: { id: string; label: string; desc: string; goal: (s: 
   { id: 'bigreze', label: '한여름의 10.00', desc: '레제 수영복 인형(도어락) 획득', goal: (s) => [s.byKey.bigreze || 0, 1] },
   { id: 'big_hancock', label: '해적 여제', desc: '보아 핸콕(크레인) 획득', goal: (s) => [s.byKey.m17 || 0, 1] },
   { id: 'big_albedo', label: '수호자 총괄', desc: '알베도(크레인) 획득', goal: (s) => [s.byKey.m18 || 0, 1] },
-  { id: 'bigdoll_both', label: '대형 컬렉터', desc: '도어락 인형 2종 모두 획득', goal: (s) => [(s.byKey.bigdoll ? 1 : 0) + (s.byKey.bigreze ? 1 : 0), 2] },
+  { id: 'bigdoll_both', label: '대형 컬렉터', desc: '도어락 인형 2종 및 대형(크레인) 2종 모두 획득', goal: (s) => [(s.byKey.bigdoll ? 1 : 0) + (s.byKey.bigreze ? 1 : 0) + (s.byKey.m17 ? 1 : 0) + (s.byKey.m18 ? 1 : 0), 4] }, // 12-07: 크레인 2종 추가
 ];
 
 /** gacha_wins 한 건 → 도감 칸 키 */

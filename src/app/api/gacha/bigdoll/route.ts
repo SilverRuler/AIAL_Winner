@@ -7,7 +7,7 @@ import type { GachaWinRecord } from '@/types/gacha';
 
 /**
  * 🧸 란기쿠 인형(대형) — 10.00초 맞추기 (2026-12-06)
- *  - 가챠권 5장 = 1판. 디지털 숫자가 0.00 → 20.00 → 0.00 으로 계속 오간다 (실제 시간의 2배속: 10초에 0→20).
+ *  - 가챠권 5장 = 1판. 디지털 숫자가 5.00 → 15.00 → 5.00 으로 계속 오간다 (12-06 변경: 0~20 → 5~15, 실제 시간의 2배속: 5초에 5→15).
  *  - STOP 을 눌렀을 때 숫자가 정확히 10.00 (0.01초 단위) 이면 문이 열리고 0.008 SOL.
  *  - 숫자는 서버가 정한 시작 시각 기준 같은 식(웹 BigDollStage.tsx valueAt)으로 계산한다.
  *    누른 시각은 화면이 보낸 값을 쓰되 서버 기준 [지금-0.4초, 지금] 안으로 제한 (다트와 같은 방식).
@@ -15,15 +15,16 @@ import type { GachaWinRecord } from '@/types/gacha';
 export const dynamic = 'force-dynamic';
 const COST = 5;
 const REWARD_SOL = 0.008;
-const HALF_MS = 10_000; // 0→20 까지 걸리는 시간 (2배속)
+const HALF_MS = 5_000; // 5→15 까지 걸리는 시간 (2배속)
+const LO = 500, SPAN = 1000; // 표시 5.00 ~ 15.00
 const MAX_MS = 60_000; // 이 안에 STOP 을 안 누르면 실패
 const LATENCY_MS = 400;
 
-/** 시작 후 t(ms) 의 표시값(0.01 단위 정수, 0~2000) */
+/** 시작 후 t(ms) 의 표시값(0.01 단위 정수, 500~1500) */
 export function centsAt(t: number): number {
   const u = (Math.max(0, t) / HALF_MS) % 2; // 0→1 올라감, 1→2 내려감
-  const v = 20 * (u <= 1 ? u : 2 - u);
-  return Math.min(2000, Math.floor(v * 100 + 1e-7));
+  const v = LO / 100 + (SPAN / 100) * (u <= 1 ? u : 2 - u);
+  return Math.min(LO + SPAN, Math.floor(v * 100 + 1e-7));
 }
 
 type Round = { id: string; member: string; t0: number; expiresAt: number };

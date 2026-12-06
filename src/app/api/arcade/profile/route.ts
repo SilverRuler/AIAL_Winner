@@ -50,6 +50,8 @@ export const ACHIEVEMENTS: { id: string; label: string; desc: string; goal: (s: 
   { id: 'prophet', label: '예언자', desc: '식사배틀 우승 예측 3번 적중', goal: (s) => [s.predictHits, 3] },
   { id: 'investor', label: '투자의 신', desc: '모의투자 주간 1위', goal: (s) => [s.tradeWins, 1] },
   { id: 'bigdoll', label: '정확히 10.00', desc: '란기쿠 인형(대형) 획득', goal: (s) => [s.byKey.bigdoll || 0, 1] },
+  { id: 'bigreze', label: '한여름의 10.00', desc: '레제 수영복 피규어(대형) 획득', goal: (s) => [s.byKey.bigreze || 0, 1] },
+  { id: 'bigdoll_both', label: '대형 컬렉터', desc: '대형 피규어 2종 모두 획득', goal: (s) => [(s.byKey.bigdoll ? 1 : 0) + (s.byKey.bigreze ? 1 : 0), 2] },
 ];
 
 /** gacha_wins 한 건 → 도감 칸 키 */
@@ -60,6 +62,7 @@ export function winKey(w: any): string | null {
   if (b.startsWith('capsule_')) return 'm14';
   if (b.startsWith('slot_')) return 'slot777';
   if (b.startsWith('bigdoll_')) return 'bigdoll'; // 12-06 란기쿠 인형(대형)
+  if (b.startsWith('bigreze_')) return 'bigreze'; // 12-06 레제 수영복 피규어(대형)
   if (b.startsWith('medal_')) {
     const t = MEDAL_TYPES.find((x) => String(w.boxLabel || '').includes(x.name));
     return t ? t.key : 'medal_see';
@@ -182,6 +185,7 @@ export async function GET(request: NextRequest) {
     ...Array.from({ length: GACHA_TOTAL_SLOTS }, (_, i) => ({ key: `m${i}`, label: String(GACHA_SLOT_LABELS[i] || `#${i + 1}`) })),
     { key: 'slot777', label: '777 슬롯머신 잭팟' },
     { key: 'bigdoll', label: '란기쿠 인형(대형)' },
+    { key: 'bigreze', label: '레제 수영복 피규어(대형)' },
     ...MEDAL_TYPES.map((t) => ({ key: t.key, label: `${t.name} 캡슐 · 메달 푸셔` })),
   ].map((c) => ({ ...c, count: stats.byKey[c.key] || 0, firstAt: firstAt[c.key] || null, gold: rarityBy[c.key]?.gold || 0, rainbow: rarityBy[c.key]?.rainbow || 0 }));
   const achievements = ACHIEVEMENTS.map((a) => {

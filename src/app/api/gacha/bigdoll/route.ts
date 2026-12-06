@@ -6,7 +6,7 @@ import { getAllMemberTicketBalances, recordGachaLog } from '@/lib/gachaServer';
 import type { GachaWinRecord } from '@/types/gacha';
 
 /**
- * 🧸 란기쿠 인형(대형) — 10.00초 맞추기 (2026-12-06)
+ * 🧸 대형 피규어 — 10.00초 맞추기 (2026-12-06, 란기쿠 · 레제 수영복 — body/query 의 doll 로 구분)
  *  - 가챠권 5장 = 1판. 디지털 숫자가 5.00 → 15.00 → 5.00 으로 계속 오간다 (12-06 변경: 0~20 → 5~15, 실제 시간의 2배속: 5초에 5→15).
  *  - STOP 을 눌렀을 때 숫자가 정확히 10.00 (0.01초 단위) 이면 문이 열리고 0.008 SOL.
  *  - 숫자는 서버가 정한 시작 시각 기준 같은 식(웹 BigDollStage.tsx valueAt)으로 계산한다.
@@ -15,19 +15,25 @@ import type { GachaWinRecord } from '@/types/gacha';
 export const dynamic = 'force-dynamic';
 const COST = 5;
 const REWARD_SOL = 0.008;
-const HALF_MS = 5_000; // 5→15 까지 걸리는 시간 (2배속)
+// 12-06: 기계 2대 — 란기쿠(숫자 속도 0.8배로 느리게: 5→15 에 6.25초) · 레제 수영복(5초). 웹 BigDollStage.tsx BIG_DOLLS 와 같아야 한다.
+type DollCfg = { doll: 'rangiku' | 'reze'; key: 'bigdoll' | 'bigreze'; name: string; halfMs: number };
+const DOLLS: Record<string, DollCfg> = {
+  rangiku: { doll: 'rangiku', key: 'bigdoll', name: '란기쿠 인형(대형)', halfMs: 6_250 },
+  reze: { doll: 'reze', key: 'bigreze', name: '레제 수영복 피규어(대형)', halfMs: 5_000 },
+};
+const dollOf = (v: unknown): DollCfg => DOLLS[String(v || '')] || DOLLS.rangiku;
 const LO = 500, SPAN = 1000; // 표시 5.00 ~ 15.00
 const MAX_MS = 60_000; // 이 안에 STOP 을 안 누르면 실패
 const LATENCY_MS = 400;
 
 /** 시작 후 t(ms) 의 표시값(0.01 단위 정수, 500~1500) */
-export function centsAt(t: number): number {
-  const u = (Math.max(0, t) / HALF_MS) % 2; // 0→1 올라감, 1→2 내려감
+export function centsAt(t: number, halfMs: number): number {
+  const u = (Math.max(0, t) / halfMs) % 2; // 0→1 올라감, 1→2 내려감
   const v = LO / 100 + (SPAN / 100) * (u <= 1 ? u : 2 - u);
   return Math.min(LO + SPAN, Math.floor(v * 100 + 1e-7));
 }
 
-type Round = { id: string; member: string; t0: number; expiresAt: number };
+type Round = { id: string; member: string; t0: number; expiresAt: number; doll: DollCfg };
 const g = globalThis as unknown as { __aialBigDoll?: Map<string, Round> };
 const rounds: Map<string, Round> = g.__aialBigDoll || (g.__aialBigDoll = new Map());
 
@@ -35,12 +41,13 @@ async function finishTimeout(now: number) {
   for (const [k, r] of rounds) if (r.t0 + MAX_MS + 30_000 < now) rounds.delete(k);
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const D = dollOf(request.nextUrl.searchParams.get('doll'));
   const db = await getDatabase();
   if (!db) return jsonNoStore({ success: false, message: '데이터베이스 연결 실패' }, 500);
   const recent = await db
     .collection('gacha_logs')
-    .find({ type: 'bigdoll' as any })
+    .find({ type: D.key as any })
     .sort({ createdAt: -1 })
     .limit(10)
     .project({ _id: 0, member: 1, createdAt: 1, 'meta.cents': 1, 'meta.won': 1 })
@@ -50,7 +57,7 @@ export async function GET() {
     success: true,
     cost: COST,
     reward: REWARD_SOL,
-    halfMs: HALF_MS,
+    halfMs: D.halfMs,
     maxMs: MAX_MS,
     recent: recent.map((r: any) => ({ member: r.member, at: r.createdAt, cents: r.meta?.cents ?? null, won: !!r.meta?.won })),
   });
@@ -67,33 +74,36 @@ export async function POST(request: NextRequest) {
     const now = Date.now();
     await finishTimeout(now);
     const action = String(body?.action || '');
+    const D = dollOf(body?.doll);
+    const H = D.halfMs;
 
     if (action === 'start') {
-      if (await arcadeSuspended(db, 'bigdoll' as any)) return jsonNoStore({ success: false, suspended: true, message: '란기쿠 인형(대형)은 지금 점검 중이에요.' }, 503);
+      if (await arcadeSuspended(db, D.key as any)) return jsonNoStore({ success: false, suspended: true, message: `${D.name}은 지금 점검 중이에요.` }, 503);
       for (const r of rounds.values())
-        if (r.member === member && now - r.t0 < MAX_MS) return jsonNoStore({ success: true, resumed: true, roundId: r.id, t0: r.t0, now, halfMs: HALF_MS, maxMs: MAX_MS });
+        if (r.member === member && r.doll.key === D.key && now - r.t0 < MAX_MS) return jsonNoStore({ success: true, resumed: true, roundId: r.id, t0: r.t0, now, halfMs: H, maxMs: MAX_MS });
       const t = await db.collection('gacha_tickets').findOneAndUpdate(
         { _id: member as any, tickets: { $gte: COST } },
         { $inc: { tickets: -COST, totalPlayed: 1 }, $set: { updatedAt: now } },
         { returnDocument: 'after' }
       );
       if (!t) return jsonNoStore({ success: false, message: `가챠권이 부족해요. (1판 ${COST}장)` }, 400);
-      const id = `bigdoll_${now}_${randomBytes(3).toString('hex')}`;
+      const id = `${D.key}_${now}_${randomBytes(3).toString('hex')}`;
       const t0 = Date.now();
-      rounds.set(id, { id, member, t0, expiresAt: t0 + MAX_MS });
-      return jsonNoStore({ success: true, roundId: id, t0, now: Date.now(), halfMs: HALF_MS, maxMs: MAX_MS, ticketsByMember: await getAllMemberTicketBalances(db) });
+      rounds.set(id, { id, member, t0, expiresAt: t0 + MAX_MS, doll: D });
+      return jsonNoStore({ success: true, roundId: id, t0, now: Date.now(), halfMs: H, maxMs: MAX_MS, ticketsByMember: await getAllMemberTicketBalances(db) });
     }
 
     if (action === 'stop') {
       const r = rounds.get(String(body?.roundId || ''));
       if (!r || r.member !== member) return jsonNoStore({ success: false, message: '이미 끝났거나 없는 게임이에요.' }, 400);
       rounds.delete(r.id);
+      const RD = r.doll || DOLLS.rangiku;
       const el = Date.now() - r.t0;
       let t = Number(body?.t);
       if (!Number.isFinite(t)) t = el - 120;
       t = Math.max(0, Math.min(el, Math.max(el - LATENCY_MS, t)));
       const late = t > MAX_MS;
-      const cents = late ? -1 : centsAt(t);
+      const cents = late ? -1 : centsAt(t, RD.halfMs);
       const won = cents === 1000;
       let winRecord: GachaWinRecord | null = null;
       const shown = cents >= 0 ? (cents / 100).toFixed(2) : '시간 초과';
@@ -103,7 +113,7 @@ export async function POST(request: NextRequest) {
           id: `gwin_${now}_${randomBytes(3).toString('hex')}`,
           member,
           boxId: r.id,
-          boxLabel: '🧸 란기쿠 인형(대형) · 정확히 10.00초!',
+          boxLabel: `🧸 ${RD.name} · 정확히 10.00초!`,
           colorTheme: 'gold',
           rewardType: 'SOL',
           rewardAmount: REWARD_SOL,
@@ -115,19 +125,19 @@ export async function POST(request: NextRequest) {
         await db.collection('gacha_wins').insertOne({ ...winRecord, _id: winRecord.id as any });
       }
       await recordGachaLog(db, {
-        type: 'bigdoll',
+        type: RD.key,
         member,
         message: won
-          ? `🧸 [란기쿠 인형(대형)] ${member}님이 정확히 10.00초! 문이 열렸습니다 (+${REWARD_SOL} SOL)`
-          : `[란기쿠 인형(대형)] ${member}님 ${shown}초 — 아쉽게 실패`,
+          ? `🧸 [${RD.name}] ${member}님이 정확히 10.00초! 문이 열렸습니다 (+${REWARD_SOL} SOL)`
+          : `[${RD.name}] ${member}님 ${shown}초 — 아쉽게 실패`,
         meta: { roundId: r.id, t: Math.round(t), cents, won, rewardAmount: won ? REWARD_SOL : 0 },
         createdAt: now,
       });
       if (won) {
         const kst = new Date(now + 9 * 3600 * 1000).toISOString().replace('T', ' ').substring(0, 19);
         announce(
-          `🧸 <b>[AIAL Winner] 란기쿠 인형(대형) 획득!</b>\n━━━━━━━━━━━━━━━━━━\n👤 <b>${member}</b>\n⏱️ 정확히 <b>10.00초</b>\n🎁 ${REWARD_SOL} SOL\n⏰ ${kst} (KST)\n━━━━━━━━━━━━━━━━━━`,
-          `🧸 ${member}님이 란기쿠 인형(대형)에서 정확히 10.00초를 맞춰 문을 열었어요! (+${REWARD_SOL} SOL)`
+          `🧸 <b>[AIAL Winner] ${RD.name} 획득!</b>\n━━━━━━━━━━━━━━━━━━\n👤 <b>${member}</b>\n⏱️ 정확히 <b>10.00초</b>\n🎁 ${REWARD_SOL} SOL\n⏰ ${kst} (KST)\n━━━━━━━━━━━━━━━━━━`,
+          `🧸 ${member}님이 ${RD.name}에서 정확히 10.00초를 맞춰 문을 열었어요! (+${REWARD_SOL} SOL)`
         ).catch(() => {});
       }
       return jsonNoStore({ success: true, won, cents, t: Math.round(t), rewardAmount: won ? REWARD_SOL : 0, winRecord, ticketsByMember: await getAllMemberTicketBalances(db) });

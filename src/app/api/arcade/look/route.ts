@@ -54,7 +54,7 @@ const LOOK_SPECIAL: Record<string, { ach?: string; price?: number }> = {
   'back:dragonwings': { price: 6 },
 };
 const COLOR_KEYS = ['skin', 'hair', 'hatColor', 'top', 'neckColor', 'glovesColor', 'pants', 'shoesColor', 'backColor'];
-const PET_RE = /^(m\d{1,2}|slot777|bigdoll|medal_(see|ggobu|fire))$/;
+const PET_RE = /^(m\d{1,2}|slot777|bigdoll|bigreze|medal_(see|ggobu|fire))$/;
 
 function sanitize(raw: any): Record<string, string> {
   const out: Record<string, string> = {};

@@ -83,8 +83,8 @@ export const GACHA_SLOT_BOX_DIMS = [
   { w: 0.34, h: 0.34, d: 0.34, mass: 0.30 }, // #15 캡슐토이(캡슐)
   { w: 0.96, h: 0.44, d: 1.36, mass: 1.40 }, // #16 회전판 크레인 (대표값 · 실제 인형 규격은 자리별 스킨)
   { w: 0.52, h: 0.40, d: 0.52, mass: 1.20 }, // #17 기믹 크레인 (대표값 · 실제 규격은 자리별 기믹)
-  { w: 1.332, h: 0.56, d: 2.0, mass: 2.2 }, // #18 보아 핸콕(크레인) — 대형 인형 (실제 크기 ×0.75: 약 1.0 × 1.5)
-  { w: 1.386, h: 0.56, d: 2.0, mass: 2.2 }, // #19 알베도(크레인) — 대형 인형
+  { w: 1.998, h: 0.84, d: 3.0, mass: 3.0 }, // #18 보아 핸콕(크레인) — 대형 인형 (12-06 ×1.5, 실제 크기 ×0.75: 약 1.5 × 2.25)
+  { w: 2.079, h: 0.84, d: 3.0, mass: 3.0 }, // #19 알베도(크레인) — 대형 인형
 ] as const;
 
 /** #16 회전판 크레인: 인형 기계와 같은 4집게 + 천천히 도는 원판 위의 인형 5개 */
@@ -106,7 +106,7 @@ export function isSpecialSlot(slotIndex: number): boolean {
 export function isBigCraneSlot(slotIndex: number): boolean {
   return slotIndex === 17 || slotIndex === 18;
 }
-export const BIG_CRANE_COUNT = 4;
+export const BIG_CRANE_COUNT = 3; // 12-06: 인형 ×1.5 → 3개 (뒤 가로 · 오른쪽 세로 · 가운데 위에 하나 더)
 
 export function isPlushSlot(slotIndex: number): boolean {
   return slotIndex === 1 || slotIndex === 4 || slotIndex === 7 || slotIndex === 10 || slotIndex === 12 || isSpecialSlot(slotIndex) || isBigCraneSlot(slotIndex);
@@ -355,16 +355,16 @@ export function getPlushMoundPose(
     };
   }
   if (isBigCraneSlot(safeSlot)) {
-    // 대형 인형 4개: 뒤쪽 두 줄 + 오른쪽 앞 + 왼쪽 뒤(배출구 뒤) — 길게 누워서 바닥을 거의 채움. 가운데 앞은 비워 둔다
-    const BIG_SEATS: Array<[number, number, number]> = [
-      [0.02, -0.95, 6],
-      [1.2, -0.92, -8],
-      [1.2, 0.86, 172],
-      [-1.17, -0.82, -4],
+    // 12-06 대형 인형 3개 (×1.5): 뒤쪽 가로로 하나 · 오른쪽 세로로 하나 · 그 위에 비스듬히 하나 (배출구 쪽은 비움)
+    // [x, z, yaw°, 층]
+    const BIG_SEATS: Array<[number, number, number, number]> = [
+      [-0.68, -0.98, 90, 0],
+      [1.1, 0.28, 180, 0],
+      [0.6, -0.5, 30, 1],
     ];
-    const [bx, bz, deg] = BIG_SEATS[((Math.floor(seatIndex || 0) % BIG_SEATS.length) + BIG_SEATS.length) % BIG_SEATS.length];
+    const [bx, bz, deg, layer] = BIG_SEATS[((Math.floor(seatIndex || 0) % BIG_SEATS.length) + BIG_SEATS.length) % BIG_SEATS.length];
     const { h: bh } = getBoxDimensions(safeSlot);
-    const by = PLUSH_FLOOR_Y + (bh * PLUSH_MOUND_SCALE) / 2 + 0.02;
+    const by = PLUSH_FLOOR_Y + (bh * PLUSH_MOUND_SCALE) / 2 + 0.02 + layer * bh * PLUSH_MOUND_SCALE * 0.8;
     const yaw = (deg * Math.PI) / 180;
     return {
       position: [bx, Number(by.toFixed(3)), bz],

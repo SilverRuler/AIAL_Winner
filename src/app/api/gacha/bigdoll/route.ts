@@ -8,7 +8,7 @@ import type { GachaWinRecord } from '@/types/gacha';
 /**
  * 🧸 대형 피규어 — 10.00초 맞추기 (2026-12-06, 란기쿠 · 레제 수영복 — body/query 의 doll 로 구분)
  *  - 가챠권 5장 = 1판. 디지털 숫자가 5.00 → 15.00 → 5.00 으로 계속 오간다 (12-06 변경: 0~20 → 5~15, 실제 시간의 2배속: 5초에 5→15).
- *  - STOP 을 눌렀을 때 숫자가 정확히 10.00 (0.01초 단위) 이면 문이 열리고 0.008 SOL.
+ *  - STOP 을 눌렀을 때 숫자가 9.95 ~ 10.05 (0.01초 단위, 12-07 확대: 원래 10.00 만) 이면 문이 열리고 0.008 SOL.
  *  - 숫자는 서버가 정한 시작 시각 기준 같은 식(웹 BigDollStage.tsx valueAt)으로 계산한다.
  *    누른 시각은 화면이 보낸 값을 쓰되 서버 기준 [지금-0.4초, 지금] 안으로 제한 (다트와 같은 방식).
  */
@@ -25,6 +25,7 @@ const dollOf = (v: unknown): DollCfg => DOLLS[String(v || '')] || DOLLS.rangiku;
 const LO = 500, SPAN = 1000; // 표시 5.00 ~ 15.00
 const MAX_MS = 60_000; // 이 안에 STOP 을 안 누르면 실패
 const LATENCY_MS = 400;
+const WIN_LO = 995, WIN_HI = 1005; // 12-07: 9.95 ~ 10.05 초면 성공 (웹 BigDollStage.tsx 와 같아야 한다)
 
 /** 시작 후 t(ms) 의 표시값(0.01 단위 정수, 500~1500) */
 export function centsAt(t: number, halfMs: number): number {
@@ -104,7 +105,7 @@ export async function POST(request: NextRequest) {
       t = Math.max(0, Math.min(el, Math.max(el - LATENCY_MS, t)));
       const late = t > MAX_MS;
       const cents = late ? -1 : centsAt(t, RD.halfMs);
-      const won = cents === 1000;
+      const won = cents >= WIN_LO && cents <= WIN_HI;
       let winRecord: GachaWinRecord | null = null;
       const shown = cents >= 0 ? (cents / 100).toFixed(2) : '시간 초과';
       if (won) {
@@ -113,7 +114,7 @@ export async function POST(request: NextRequest) {
           id: `gwin_${now}_${randomBytes(3).toString('hex')}`,
           member,
           boxId: r.id,
-          boxLabel: `🧸 ${RD.name} · 정확히 10.00초!`,
+          boxLabel: `🧸 ${RD.name} · ${shown}초 성공!`,
           colorTheme: 'gold',
           rewardType: 'SOL',
           rewardAmount: REWARD_SOL,
@@ -128,7 +129,7 @@ export async function POST(request: NextRequest) {
         type: RD.key,
         member,
         message: won
-          ? `🧸 [${RD.name}] ${member}님이 정확히 10.00초! 문이 열렸습니다 (+${REWARD_SOL} SOL)`
+          ? `🧸 [${RD.name}] ${member}님이 ${shown}초에 STOP! 문이 열렸습니다 (+${REWARD_SOL} SOL)`
           : `[${RD.name}] ${member}님 ${shown}초 — 아쉽게 실패`,
         meta: { roundId: r.id, t: Math.round(t), cents, won, rewardAmount: won ? REWARD_SOL : 0 },
         createdAt: now,
@@ -136,8 +137,8 @@ export async function POST(request: NextRequest) {
       if (won) {
         const kst = new Date(now + 9 * 3600 * 1000).toISOString().replace('T', ' ').substring(0, 19);
         announce(
-          `🧸 <b>[AIAL Winner] ${RD.name} 획득!</b>\n━━━━━━━━━━━━━━━━━━\n👤 <b>${member}</b>\n⏱️ 정확히 <b>10.00초</b>\n🎁 ${REWARD_SOL} SOL\n⏰ ${kst} (KST)\n━━━━━━━━━━━━━━━━━━`,
-          `🧸 ${member}님이 ${RD.name}에서 정확히 10.00초를 맞춰 문을 열었어요! (+${REWARD_SOL} SOL)`
+          `🧸 <b>[AIAL Winner] ${RD.name} 획득!</b>\n━━━━━━━━━━━━━━━━━━\n👤 <b>${member}</b>\n⏱️ <b>${shown}초</b>\n🎁 ${REWARD_SOL} SOL\n⏰ ${kst} (KST)\n━━━━━━━━━━━━━━━━━━`,
+          `🧸 ${member}님이 ${RD.name}에서 ${shown}초에 멈춰 문을 열었어요! (+${REWARD_SOL} SOL)`
         ).catch(() => {});
       }
       return jsonNoStore({ success: true, won, cents, t: Math.round(t), rewardAmount: won ? REWARD_SOL : 0, winRecord, ticketsByMember: await getAllMemberTicketBalances(db) });

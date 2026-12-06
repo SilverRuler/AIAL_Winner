@@ -83,8 +83,8 @@ export const GACHA_SLOT_BOX_DIMS = [
   { w: 0.34, h: 0.34, d: 0.34, mass: 0.30 }, // #15 캡슐토이(캡슐)
   { w: 0.96, h: 0.44, d: 1.36, mass: 1.40 }, // #16 회전판 크레인 (대표값 · 실제 인형 규격은 자리별 스킨)
   { w: 0.52, h: 0.40, d: 0.52, mass: 1.20 }, // #17 기믹 크레인 (대표값 · 실제 규격은 자리별 기믹)
-  { w: 2.997, h: 1.15, d: 4.5, mass: 3.0 }, // #18 보아 핸콕 — 12-07 가위 컷: 매달린 대형 인형 1개 (×0.75: 폭 약 2.2 · 키 약 3.4)
-  { w: 3.119, h: 1.15, d: 4.5, mass: 3.0 }, // #19 알베도 — 12-07 가위 컷
+  { w: 2.997, h: 1.15, d: 4.5, mass: 3.0 }, // #18 보아 핸콕 — 12-07 줄 끊기: 매달린 대형 인형 1개 (×0.75: 폭 약 2.2 · 키 약 3.4)
+  { w: 3.119, h: 1.15, d: 4.5, mass: 3.0 }, // #19 알베도 — 12-07 줄 끊기
 ] as const;
 
 /** #16 회전판 크레인: 인형 기계와 같은 4집게 + 천천히 도는 원판 위의 인형 5개 */
@@ -106,7 +106,7 @@ export function isSpecialSlot(slotIndex: number): boolean {
 export function isBigCraneSlot(slotIndex: number): boolean {
   return slotIndex === 17 || slotIndex === 18;
 }
-export const BIG_CRANE_COUNT = 1; // 12-07: 가위 컷 — 아주 큰 인형 1개 (매달린 자세는 Unity 가 그림)
+export const BIG_CRANE_COUNT = 1; // 12-07: 줄 끊기 — 아주 큰 인형 1개 (매달린 자세는 Unity 가 그림)
 
 export function isPlushSlot(slotIndex: number): boolean {
   return slotIndex === 1 || slotIndex === 4 || slotIndex === 7 || slotIndex === 10 || slotIndex === 12 || isSpecialSlot(slotIndex) || isBigCraneSlot(slotIndex);
@@ -580,8 +580,8 @@ export const GACHA_SLOT_DIFFICULTY_TEXT = [
   '난이도 - (캡슐토이)',
   '난이도 7 (회전판)',
   '난이도 8.5 (기믹)',
-  '난이도 8 (가위 컷)',
-  '난이도 8 (가위 컷)',
+  '난이도 8 (줄 끊기 CUT)',
+  '난이도 8 (줄 끊기 CUT)',
 ] as const;
 
 export function getMachineLabel(machineIndex: number): string {

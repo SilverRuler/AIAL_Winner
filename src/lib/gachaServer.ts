@@ -44,6 +44,7 @@ export type GachaLogType =
   | 'slot'
   | 'janken'
   | 'darts'
+  | 'bigdoll'
   | 'pachinko'
   | 'roulette'
   | 'medal'
@@ -234,8 +235,8 @@ export interface GachaMachineOps {
   updatedBy?: string;
 }
 
-export type GachaMinigameKey = 'slot' | 'janken' | 'pachinko' | 'roulette' | 'medal' | 'daily_roulette' | 'ladder' | 'predict' | 'trade' | 'holdem' | 'darts';
-export const GACHA_MINIGAME_KEYS: GachaMinigameKey[] = ['slot', 'janken', 'pachinko', 'roulette', 'medal', 'daily_roulette', 'ladder', 'predict', 'trade', 'holdem', 'darts'];
+export type GachaMinigameKey = 'slot' | 'janken' | 'pachinko' | 'roulette' | 'medal' | 'daily_roulette' | 'ladder' | 'predict' | 'trade' | 'holdem' | 'darts' | 'bigdoll';
+export const GACHA_MINIGAME_KEYS: GachaMinigameKey[] = ['slot', 'janken', 'pachinko', 'roulette', 'medal', 'daily_roulette', 'ladder', 'predict', 'trade', 'holdem', 'darts', 'bigdoll'];
 export const GACHA_MINIGAME_LABELS: Record<GachaMinigameKey, string> = {
   slot: '777 슬롯머신',
   janken: '짱켄맨',
@@ -248,6 +249,7 @@ export const GACHA_MINIGAME_LABELS: Record<GachaMinigameKey, string> = {
   trade: '모의투자',
   holdem: '얼티밋 홀덤',
   darts: '다트',
+  bigdoll: '란기쿠 인형(대형)',
 };
 
 const gOpsCache = globalThis as unknown as {

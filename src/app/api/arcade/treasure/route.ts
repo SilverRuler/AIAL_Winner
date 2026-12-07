@@ -26,6 +26,8 @@ const SPOTS: [number, number][] = [
 type Gift = { id: string; x: number; z: number; spawnAt: number; expiresAt: number };
 type State = { _id: string; active: Gift | null; nextAt: number; date: string; count: number; last: { member: string; reward: number; at: number } | null };
 const kstHour = (now: number) => new Date(now + 9 * 3600_000).getUTCHours();
+/** 12-07 로그용 KST HH:MM */
+const kstHm = (t: number) => new Date(t + 9 * 3600_000).toISOString().slice(11, 16);
 const rand = (a: number, b: number) => a + randomInt(0, 1_000_000) / 1_000_000 * (b - a);
 
 async function state(db: any, now: number): Promise<State> {
@@ -44,7 +46,7 @@ async function state(db: any, now: number): Promise<State> {
     const next = now + rand(30, 90) * 60_000;
     const gone = await col.updateOne({ _id: 'treasure', 'active.id': s.active.id }, { $set: { active: null, nextAt: next } });
     // 🔔 12-07 알림: 아무도 못 주워 사라짐 (한 번만)
-    if (gone.modifiedCount) await recordGachaLog(db, { type: 'treasure_expire' as any, member: 'SYSTEM', message: '🎁 [로비 선물] 아무도 줍지 않아 선물상자가 사라졌어요', meta: { id: s.active.id }, createdAt: now }).catch(() => {});
+    if (gone.modifiedCount) await recordGachaLog(db, { type: 'treasure_expire' as any, member: 'SYSTEM', message: `🎁 [로비 선물] ${kstHm(s.active.spawnAt || s.active.expiresAt - LIFE_MS)}에 떨어진 선물상자를 아무도 줍지 않아 ${kstHm(s.active.expiresAt)}에 사라졌어요`, meta: { id: s.active.id }, createdAt: now }).catch(() => {});
     s.active = null;
     s.nextAt = next;
   }
@@ -61,7 +63,7 @@ async function spawn(db: any, s: State, now: number) {
     s.active = gift;
     s.count++;
     addLobbyChat('🎁', '로비 어딘가에 선물상자가 떨어졌어요! 먼저 줍는 사람이 가챠권을 받아요 🎁', now, true);
-    await recordGachaLog(db, { type: 'treasure_spawn' as any, member: 'SYSTEM', message: '🎁 [로비 선물] 로비 어딘가에 선물상자(가챠권 1~3장)가 떨어졌어요! 10분 안에 먼저 줍는 사람이 가져가요', meta: { id: gift.id }, createdAt: now }).catch(() => {});
+    await recordGachaLog(db, { type: 'treasure_spawn' as any, member: 'SYSTEM', message: `🎁 [로비 선물] ${kstHm(now)} 로비 어딘가에 선물상자(가챠권 1~3장)가 떨어졌어요! ${kstHm(gift.expiresAt)}까지 먼저 줍는 사람이 가져가요`, meta: { id: gift.id }, createdAt: now }).catch(() => {});
   }
 }
 
@@ -108,7 +110,7 @@ export async function POST(request: NextRequest) {
   );
   if (!r.modifiedCount) return jsonNoStore({ success: false, message: '한발 늦었어요! 누군가 먼저 주웠어요.' }, 409);
   await grantGachaTickets(db, me, reward);
-  await recordGachaLog(db, { type: 'treasure' as any, member: me, message: `🎁 [로비 선물] ${me}님이 선물상자를 주워 가챠권 +${reward}장`, meta: { id: g.id, reward }, createdAt: now });
+  await recordGachaLog(db, { type: 'treasure' as any, member: me, message: `🎁 [로비 선물] ${me}님이 ${kstHm(g.spawnAt || g.expiresAt - LIFE_MS)}에 떨어진 선물상자를 ${kstHm(now)}에 주워 가챠권 +${reward}장`, meta: { id: g.id, reward }, createdAt: now });
   addLobbyChat('🎁', `${me}님이 선물상자를 주워 가챠권 +${reward}장을 받았어요! 🎉`, now, true);
   return jsonNoStore({ success: true, reward, gift: null, last });
 }

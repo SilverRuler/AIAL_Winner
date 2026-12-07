@@ -34,6 +34,24 @@ interface Stats {
   predictHits: number;
   tradeWins: number;
   byKey: Record<string, number>;
+  // 12-07 추가 업적용
+  pokemon: number; // 밀판 3종 각 10개까지 합 (최대 30)
+  gimmickKinds: number;
+  turntableKinds: number;
+  tripleCatch: number;
+  hoopsBest: number;
+  hockeyAiWins: number;
+  treasure: number;
+  slot777: number;
+  slotKinds: number;
+  ticketsPeak: number;
+  ballsPeak: number;
+  nearMiss: number;
+  rouletteSpins: number;
+  rouletteDouble: number;
+  predictBets: number;
+  miniKinds: number;
+  dartsBest: number;
   season2Prizes: number; // 12-06 시즌2(2026-12-03~) 뽑기 획득 수 (크레인·밀판·캡슐토이·메달 푸셔·도어락 — 777 잭팟·운영자 지급 제외)
 }
 
@@ -64,6 +82,25 @@ export const ACHIEVEMENTS: { id: string; label: string; desc: string; goal: (s: 
   { id: 'bigreze', label: '한여름의 10.00', desc: '레제 수영복 인형(도어락) 획득', goal: (s) => [s.byKey.bigreze || 0, 1] },
   { id: 'big_hancock', label: '해적 여제', desc: '보아 핸콕(크레인) 획득', goal: (s) => [s.byKey.m17 || 0, 1] },
   { id: 'big_albedo', label: '수호자 총괄', desc: '알베도(크레인) 획득', goal: (s) => [s.byKey.m18 || 0, 1] },
+  // ── 12-07 추가 (재쫄 · 강맹 · 엄엉 플레이 성향 기준) ──
+  { id: 'pokemon_master', label: '포켓몬 마스터', desc: '밀판 이상해씨·꼬부기·파이리를 각 10개 이상', goal: (s) => [s.pokemon, 30] },
+  { id: 'gimmick_solver', label: '기믹 해결사', desc: '기믹 크레인 상품 5종 모두 획득', goal: (s) => [s.gimmickKinds, 5] },
+  { id: 'triple_catch', label: '트리플 캐치', desc: '한 번에 상품 3개 이상 뽑기', goal: (s) => [s.tripleCatch, 1] },
+  { id: 'slam_dunk', label: '슬램덩크', desc: '농구 슈팅 한 판 100점 이상', goal: (s) => [Math.min(s.hoopsBest, 100), 100] },
+  { id: 'hockey_champ', label: '에어하키 챔피언', desc: '에어하키 AI 대전 누적 10승', goal: (s) => [s.hockeyAiWins, 10] },
+  { id: 'treasure_hunter', label: '보물 사냥꾼', desc: '로비 보물상자 5개 줍기', goal: (s) => [s.treasure, 5] },
+  { id: 'lucky_seven', label: '럭키 세븐', desc: '777 슬롯머신 7⃣7⃣7⃣ 잭팟', goal: (s) => [s.slot777, 1] },
+  { id: 'slot_collector', label: '슬롯 컬렉터', desc: '777 슬롯 잭팟 6종(🍒🍋🔔⭐💎7⃣) 모두', goal: (s) => [s.slotKinds, 6] },
+  { id: 'ticket_rich', label: '가챠권 부자', desc: '가챠권 100장 보유', goal: (s) => [Math.min(s.ticketsPeak, 100), 100] },
+  { id: 'ball_rich', label: '구슬 부자', desc: '파친코 쇠구슬 1000개 보유', goal: (s) => [Math.min(s.ballsPeak, 1000), 1000] },
+  { id: 'turntable_master', label: '회전판 마스터', desc: '회전판 크레인 인형 3종 획득', goal: (s) => [s.turntableKinds, 3] },
+  { id: 'meal_100', label: '식객 100', desc: '식사 100번 올리기', goal: (s) => [s.mealCount, 100] },
+  { id: 'near_miss', label: '간발의 차', desc: '10초 맞추기를 0.06초 이내 차이로 아깝게 실패', goal: (s) => [s.nearMiss, 1] },
+  { id: 'roulette_addict', label: '룰렛 중독', desc: '룰렛 20판', goal: (s) => [s.rouletteSpins, 20] },
+  { id: 'life_reversal', label: '인생 역전', desc: '룰렛 "전액 2배" 당첨', goal: (s) => [s.rouletteDouble, 1] },
+  { id: 'predict_fan', label: '예측왕 지망생', desc: '식사배틀 우승 예측 10번 참여', goal: (s) => [s.predictBets, 10] },
+  { id: 'all_rounder', label: '올라운더', desc: '미니게임 7종(777·짱켄맨·파친코·룰렛·홀덤·다트·메달) 모두 해보기', goal: (s) => [s.miniKinds, 7] },
+  { id: 'darts_master', label: '다트 마스터', desc: '다트 한 판 110점 이상', goal: (s) => [Math.min(s.dartsBest, 110), 110] },
   { id: 'bigdoll_both', label: '대형 컬렉터', desc: '도어락 인형 2종 및 대형(크레인) 2종 모두 획득', goal: (s) => [(s.byKey.bigdoll ? 1 : 0) + (s.byKey.bigreze ? 1 : 0) + (s.byKey.m17 ? 1 : 0) + (s.byKey.m18 ? 1 : 0), 4] }, // 12-07: 크레인 2종 추가
 ];
 
@@ -87,6 +124,18 @@ const SEASON2_FROM = Date.parse('2026-12-03T00:00:00+09:00'); // 12-06: 가챠 �
 const MEAL_TITLE_FROM = '2026-12-04'; // 12-06: 식사 칭호 4종 집계 시작일
 
 async function computeStats(db: Db, member: string) {
+  // 12-07: 추가 업적용 게임 로그 (3일 지난 건 보관함에 있으니 둘 다)
+  const LOG_TYPES = ['hoops', 'hockey', 'treasure', 'bigdoll', 'bigreze', 'roulette', 'darts', 'holdem', 'slot', 'janken', 'pachinko', 'medal'];
+  const logQ = { member, type: { $in: LOG_TYPES } };
+  const logProj = { projection: { _id: 0, type: 1, meta: 1 } };
+  const [gameLogs, archLogs, ticketDoc, betCount, ledgerPeak] = await Promise.all([
+    db.collection('gacha_logs').find(logQ, logProj).toArray(),
+    db.collection('gacha_logs_archive').find(logQ, logProj).toArray(),
+    db.collection('gacha_tickets').findOne({ _id: member as any }, { projection: { tickets: 1, pachinkoBalls: 1 } }),
+    db.collection('prediction_bets').countDocuments({ member }),
+    db.collection('ticket_ledger').find({ member }).sort({ after: -1 }).limit(1).toArray(),
+  ]);
+  const logs = [...gameLogs, ...archLogs] as any[];
   const [wins, myMeals, attend, hits, tradeWins] = await Promise.all([
     db.collection('gacha_wins').find({ member }, { projection: { boxId: 1, boxLabel: 1, rarity: 1, createdAt: 1, adminGrant: 1 } }).toArray(),
     db.collection('meals').find({ member }, { projection: { date: 1, slot: 1, isWinner: 1 } }).toArray(),
@@ -141,6 +190,37 @@ async function computeStats(db: Db, member: string) {
       counted = i;
     }
   }
+  // 12-07 트리플 캐치: 같은 기계에서 2초 안에 3개 이상
+  let tripleCatch = 0;
+  for (let i = 2; i < sorted.length; i++) {
+    const a = sorted[i - 2], c = sorted[i];
+    if (winKey(a) === winKey(c) && winKey(sorted[i - 1]) === winKey(c) && c.createdAt - a.createdAt < 2000) {
+      tripleCatch++;
+      i += 2;
+    }
+  }
+  const labelOf = (w: any) => String(w.boxLabel || '');
+  const s2wins = wins as any[];
+  const pokeCount = (name: string) => s2wins.filter((w) => /^box_s13_/.test(String(w.boxId || '')) && labelOf(w).includes(name)).length;
+  const pokemon = ['이상해씨', '꼬부기', '파이리'].reduce((a, n) => a + Math.min(10, pokeCount(n)), 0);
+  const GIMMICK_KW: [RegExp, string][] = [[/강철/, 'heavy'], [/얼음/, 'slippery'], [/공/, 'ball'], [/주사위/, 'dice'], [/오뚝이/, 'roly']];
+  const gimmickKinds = new Set(
+    s2wins.filter((w) => /^box_s16_/.test(String(w.boxId || ''))).map((w) => GIMMICK_KW.find(([re]) => re.test(labelOf(w)))?.[1]).filter(Boolean)
+  ).size;
+  const turntableKinds = new Set(s2wins.filter((w) => /^box_s15_/.test(String(w.boxId || ''))).map((w) => labelOf(w).split(' ')[0])).size;
+  const slotWins = s2wins.filter((w) => String(w.boxId || '').startsWith('slot_'));
+  const slot777 = slotWins.filter((w) => labelOf(w).includes('7⃣')).length;
+  const slotKinds = ['🍒', '🍋', '🔔', '⭐', '💎', '7⃣'].filter((sym) => slotWins.some((w) => labelOf(w).includes(sym))).length;
+  const metaOf = (t: string) => logs.filter((l) => l.type === t).map((l) => l.meta || {});
+  const hoopsBest = Math.max(0, ...metaOf('hoops').map((m) => Number(m.score) || 0));
+  const hockeyAiWins = metaOf('hockey').filter((m) => m.aiId && m.won).length;
+  const treasure = metaOf('treasure').filter((m) => Number(m.reward) > 0).length;
+  const nearMiss = [...metaOf('bigdoll'), ...metaOf('bigreze')].filter((m) => !m.won && Number.isFinite(Number(m.cents)) && Number(m.cents) >= 0 && Math.abs(Number(m.cents) - 1000) <= 6).length;
+  const rouletteMeta = metaOf('roulette').filter((m) => m.resultType);
+  const dartsBest = Math.max(0, ...metaOf('darts').map((m) => (Array.isArray(m.throws) && m.throws.length >= 3 ? m.throws.reduce((a: number, t: any) => a + (Number(t.score) || 0), 0) : 0)));
+  const ballsPeak = Math.max(Number((ticketDoc as any)?.pachinkoBalls) || 0, ...metaOf('pachinko').map((m) => Number(m.pachinkoBalls) || 0));
+  const ticketsPeak = Math.max(Number((ticketDoc as any)?.tickets) || 0, Number((ledgerPeak[0] as any)?.after) || 0);
+  const miniKinds = ['slot', 'janken', 'pachinko', 'roulette', 'holdem', 'darts', 'medal'].filter((t) => logs.some((l) => l.type === t)).length;
   // 최장 연속 출석
   const days = [...new Set(attend.map((a: any) => String(a.date)))].sort();
   let attendStreak = 0, run = 0, prev = 0;
@@ -178,6 +258,23 @@ async function computeStats(db: Db, member: string) {
     predictHits: hits,
     tradeWins,
     byKey,
+    pokemon,
+    gimmickKinds,
+    turntableKinds,
+    tripleCatch,
+    hoopsBest,
+    hockeyAiWins,
+    treasure,
+    slot777,
+    slotKinds,
+    ticketsPeak,
+    ballsPeak,
+    nearMiss,
+    rouletteSpins: rouletteMeta.length,
+    rouletteDouble: rouletteMeta.filter((m) => m.resultType === 'double').length,
+    predictBets: betCount,
+    miniKinds,
+    dartsBest,
   };
   return { stats, firstAt, rarityBy };
 }

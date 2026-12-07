@@ -66,7 +66,7 @@ const LOOK_SPECIAL: Record<string, { ach?: string; price?: number; sol?: number 
 };
 const roundSol = (v: number) => Math.round(v * 1e6) / 1e6;
 /** 이번 시즌 신청 가능 SOL (= 획득 − 리워드 신청 − 가챠권 교환·상점 사용) — exchange-sol / rewards/apply 와 같은 식 */
-async function availableSol(db: any, member: string): Promise<{ sol: number; earned: number }> {
+export async function availableSol(db: any, member: string): Promise<{ sol: number; earned: number }> {
   const seasonStartAt = await getGachaSeasonStartAt(db);
   const [wins, apps, exs] = await Promise.all([
     db.collection('gacha_wins').find({ member, createdAt: { $gte: seasonStartAt } }, { projection: { rewardAmount: 1 } }).toArray(),

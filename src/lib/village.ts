@@ -9,12 +9,34 @@ import { Binary, type Db } from 'mongodb';
 import { MEMBERS } from '@/constants/members';
 import { kstDate } from '@/lib/arcade';
 
-export const VW = 96, VH = 32, CS = 16, CN = 6, GROUND = 4, FENCE = 20, GOLD = 19, MAX_BLOCK = 19;
+export const VW = 96, VH = 32, CS = 16, CN = 6, GROUND = 4, FENCE = 20, MAX_BLOCK = 33;
+/** 🪙 SOL 상점 블록 (금 19 + 21~33) — 놓을 때 내 보관함에서 1개씩 차감, 내가 놓은 걸 내가 부수면 1개 돌려받음 */
+export const PREMIUM: Record<number, { name: string; sol: number }> = {
+  19: { name: '금 블록', sol: 0.0008 },
+  21: { name: '다이아 블록', sol: 0.001 },
+  22: { name: '석영', sol: 0.0004 },
+  23: { name: '랜턴', sol: 0.0006 },
+  24: { name: '책장', sol: 0.0005 },
+  25: { name: '벚꽃 잎', sol: 0.0004 },
+  26: { name: '이끼 돌벽돌', sol: 0.0003 },
+  27: { name: '짙은 판자', sol: 0.0003 },
+  28: { name: '기와 지붕', sol: 0.0003 },
+  29: { name: '하늘 유리', sol: 0.0004 },
+  30: { name: '얼음', sol: 0.0004 },
+  31: { name: '자수정', sol: 0.0008 },
+  32: { name: '대리석 기둥', sol: 0.0005 },
+  33: { name: '꽃밭', sol: 0.0003 },
+};
+export const PACK = 64;                                   // 상점 블록은 64개 묶음
+export const EXTRA_PACK = { qty: 200, sol: 0.0003 };      // 기본 블록 추가 200개 (하루 지급량을 다 쓴 뒤 사용, 이월됨)
+export const ADMIN_PLOT = 10;                             // 집 터 #11 = 운영자 집 (12-08 사용자 지정)
+export const ADMIN_OWNER = '운영자';
 export const PLAZA = { x0: 36, z0: 36, x1: 59, z1: 59 };
 export const PLOTS: [number, number][] = [
   [14, 14], [30, 14], [54, 14], [70, 14],
   [14, 38], [70, 38], [14, 54], [70, 54],
   [14, 70], [30, 70], [54, 70], [70, 70],
+  [42, 14], // #13 (12-08 추가 — #11 을 운영자 집으로 돌려서 멤버 12명 몫 유지)
 ];
 export const PLOT_SIZE = 12;
 export const ADMIN_IDX = 13;
@@ -43,7 +65,7 @@ type State = {
 const g = globalThis as unknown as { __village?: State };
 export function vs(): State {
   if (!g.__village) {
-    g.__village = { ready: null, blocks: [], owners: [], seq: 0, savedSeq: 0, ring: [], players: new Map(), claims: new Map(), plots: Array(12).fill(null), dirty: new Set(), saveTimer: null, lock: Promise.resolve(), limitCache: new Map() };
+    g.__village = { ready: null, blocks: [], owners: [], seq: 0, savedSeq: 0, ring: [], players: new Map(), claims: new Map(), plots: Array(PLOTS.length).fill(null), dirty: new Set(), saveTimer: null, lock: Promise.resolve(), limitCache: new Map() };
   }
   return g.__village;
 }
@@ -72,7 +94,16 @@ function flatWorld(st: State) {
   const set = (x: number, y: number, z: number, b: number) => { st.blocks[ci(x, z)][li(x, y, z)] = b; };
   for (let z = 0; z < VW; z++) for (let x = 0; x < VW; x++) { set(x, 0, z, 3); set(x, 1, z, 2); set(x, 2, z, 2); set(x, 3, z, 1); }
   for (let z = PLAZA.z0; z <= PLAZA.z1; z++) for (let x = PLAZA.x0; x <= PLAZA.x1; x++) set(x, 3, z, 4);
-  for (const [x0, z0] of PLOTS) {
+  for (const [x0, z0] of PLOTS) fencePlot(st, x0, z0);
+}
+function fencePlot(st: State, x0: number, z0: number, log?: (x: number, y: number, z: number, b: number) => void) {
+  const set = (x: number, y: number, z: number, b: number) => {
+    const c = ci(x, z), i = li(x, y, z);
+    if (st.blocks[c][i] === b) return;
+    st.blocks[c][i] = b; st.owners[c][i] = 0; st.dirty.add(c);
+    log?.(x, y, z, b);
+  };
+  {
     const x1 = x0 + PLOT_SIZE - 1, z1 = z0 + PLOT_SIZE - 1;
     for (let x = x0; x <= x1; x++) { set(x, GROUND, z0, FENCE); set(x, GROUND, z1, FENCE); }
     for (let z = z0; z <= z1; z++) { set(x0, GROUND, z, FENCE); set(x1, GROUND, z, FENCE); }
@@ -115,7 +146,24 @@ export async function ensureVillage(db: Db) {
         st.seq = 0;
         for (let c = 0; c < CN * CN; c++) st.dirty.add(c);
       }
-      st.plots = Array.isArray(meta?.plots) && meta.plots.length === 12 ? meta.plots : Array(12).fill(null);
+      st.plots = Array.from({ length: PLOTS.length }, (_, i) => (Array.isArray(meta?.plots) ? meta.plots[i] ?? null : null));
+      // 12-08 v2: #11 운영자 집 지정 (원래 주인이 있으면 #13 으로 옮김) + #13 울타리
+      if (st.plots[ADMIN_PLOT] !== ADMIN_OWNER) {
+        const prev = st.plots[ADMIN_PLOT];
+        st.plots[ADMIN_PLOT] = ADMIN_OWNER;
+        if (prev && !st.plots.includes(prev) && !st.plots[12]) st.plots[12] = prev;
+      }
+      if ((Number(meta?.ver) || 0) < 2) {
+        const now = Date.now(); const logs: any[] = [];
+        fencePlot(st, PLOTS[12][0], PLOTS[12][1], (x, y, z, b) => {
+          st.seq++;
+          const e: VOp = { seq: st.seq, x, y, z, b, from: 0, member: '관리자', at: now };
+          st.ring.push(e);
+          logs.push({ seq: e.seq, member: e.member, x, y, z, from: 0, to: b, fromOwner: '', at: now, area: 'plot13', other: false, system: true });
+        });
+        if (logs.length) await db.collection('village_edits').insertMany(logs);
+        await db.collection('village_meta').updateOne({ _id: 'main' as any }, { $set: { ver: 2 } }, { upsert: true });
+      }
       if (st.dirty.size) await saveNow(db);
       await db.collection('village_edits').createIndex({ seq: 1 }).catch(() => {});
       await db.collection('village_edits').createIndex({ at: 1 }, { expireAfterSeconds: 30 * 86400 }).catch(() => {});
@@ -198,7 +246,7 @@ export function chunksB64(): Record<string, string> {
 const REASON = {
   range: '마을 밖이에요', floor: '바닥은 부술 수 없어요', fence: '울타리는 바꿀 수 없어요', plaza: '광장은 관리자만 꾸밀 수 있어요',
   plot: '남의 집 터예요', empty: '빈 집 터예요 (주인 배정 전)', occupied: '이미 블록이 있어요', nothing: '부술 블록이 없어요',
-  limit: '오늘 놓을 수 있는 블록을 다 썼어요', gold: '금 블록은 준비 중이에요', block: '없는 블록이에요',
+  limit: '오늘 놓을 수 있는 블록을 다 썼어요 (상점에서 추가 블록을 살 수 있어요)', premium: '보관함에 이 블록이 없어요 (🛒 상점)', block: '없는 블록이에요',
 } as const;
 
 /** 편집 묶음 적용 — 뮤텍스로 직렬화. 반환: 칸별 결과 */
@@ -209,6 +257,10 @@ export async function applyEdits(db: Db, member: string, admin: boolean, ops: { 
     const midx = admin ? ADMIN_IDX : memberIdx(member);
     const di = admin ? null : await dailyInfo(db, member, now);
     let left = di ? di.limit - di.placed : 9999;
+    const invDoc = admin ? null : ((await db.collection('village_inv').findOne({ _id: member as any })) as any);
+    const inv: Record<string, number> = { ...(invDoc?.inv || {}) };
+    let extra = Number(invDoc?.extra) || 0;
+    const invInc: Record<string, number> = {}; let extraInc = 0;
     const ok: number[] = []; const rejected: { i: number; reason: string; x: number; y: number; z: number; b: number }[] = [];
     const applied: VOp[] = []; const logs: any[] = [];
     let placedNow = 0;
@@ -220,7 +272,6 @@ export async function applyEdits(db: Db, member: string, admin: boolean, ops: { 
       const cur = getBlock(x, y, z);
       if (y === 0) return rej('floor');
       if (cur === FENCE || b === FENCE) return rej('fence');
-      if (b === GOLD && !admin) return rej('gold');
       const area = areaOf(x, z);
       if (!admin) {
         if (area === -1) return rej('plaza');
@@ -228,10 +279,19 @@ export async function applyEdits(db: Db, member: string, admin: boolean, ops: { 
       }
       if (b === 0 && cur === 0) return rej('nothing');
       if (b !== 0 && cur !== 0) return rej('occupied');
-      if (b !== 0 && left <= 0) return rej('limit');
+      const prem = !!PREMIUM[b];
+      if (!admin && b !== 0) {
+        if (prem) { if (!((inv[b] || 0) > 0)) return rej('premium'); }
+        else if (left <= 0 && extra <= 0) return rej('limit');
+      }
       const fromOwner = idxMember(getOwner(x, y, z));
       setBlock(x, y, z, b, midx);
-      if (b !== 0) { left--; placedNow++; }
+      if (!admin) {
+        if (b !== 0 && prem) { inv[b] = (inv[b] || 0) - 1; invInc[b] = (invInc[b] || 0) - 1; }
+        else if (b !== 0) { if (left > 0) { left--; placedNow++; } else { extra--; extraInc--; } }
+        // 내가 놓은 상점 블록을 내가 부수면 1개 돌려받기
+        if (b === 0 && PREMIUM[cur] && fromOwner === member) { inv[cur] = (inv[cur] || 0) + 1; invInc[cur] = (invInc[cur] || 0) + 1; }
+      }
       st.seq++;
       const e: VOp = { seq: st.seq, x, y, z, b, from: cur, member: admin ? member || '관리자' : member, at: now };
       applied.push(e); ok.push(i);
@@ -245,9 +305,13 @@ export async function applyEdits(db: Db, member: string, admin: boolean, ops: { 
         await db.collection('village_daily').updateOne({ _id: `${member}__${di.date}` as any }, { $inc: { placed: placedNow }, $set: { member, date: di.date } }, { upsert: true });
         const c = st.limitCache.get(`${member}__${di.date}`); if (c) c.placed += placedNow;
       }
+      const inc: Record<string, number> = {};
+      for (const [k, v] of Object.entries(invInc)) if (v) inc[`inv.${k}`] = v;
+      if (extraInc) inc.extra = extraInc;
+      if (Object.keys(inc).length) await db.collection('village_inv').updateOne({ _id: member as any }, { $inc: inc, $set: { updatedAt: now } }, { upsert: true });
       scheduleSave(db);
     }
-    return { ok, rejected, seq: st.seq, left: di ? Math.max(0, left) : null, limit: di?.limit ?? null };
+    return { ok, rejected, seq: st.seq, left: di ? Math.max(0, left) : null, limit: di?.limit ?? null, inv: admin ? null : inv, extra: admin ? null : extra };
   };
   const p = st.lock.then(run, run);
   st.lock = p.catch(() => {});
@@ -269,4 +333,9 @@ export function activePlayers(now = Date.now()) {
   const out: Player[] = [];
   for (const [m, p] of vs().players) { if (now - p.at > PLAYER_TTL) vs().players.delete(m); else out.push(p); }
   return out;
+}
+
+export async function getInv(db: Db, member: string): Promise<{ inv: Record<string, number>; extra: number }> {
+  const d = (await db.collection('village_inv').findOne({ _id: member as any })) as any;
+  return { inv: d?.inv || {}, extra: Number(d?.extra) || 0 };
 }

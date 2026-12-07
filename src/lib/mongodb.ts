@@ -1,4 +1,5 @@
 import { MongoClient } from 'mongodb';
+import { withTicketLedger } from './ticketLedger';
 
 const uri = process.env.MONGODB_URI;
 const options = {
@@ -34,7 +35,8 @@ export async function getDatabase() {
   try {
     const connectedClient = await clientPromise;
     const dbName = process.env.MONGODB_DB_NAME || 'aial_winner';
-    return connectedClient.db(dbName);
+    // 🔔 12-07: 가챠권 변동을 출처와 함께 ticket_ledger 에 자동 기록
+    return withTicketLedger(connectedClient.db(dbName));
   } catch (error) {
     console.error('Failed to connect to MongoDB Atlas:', error);
     return null;

@@ -1,9 +1,10 @@
 /**
  * 🎯 식사배틀 우승 예측 (시즌2 · 시스템 1)
  *  - 라운드 = 날짜 + 끼니. 그 끼니 업로드 시간이 시작되기 전까지만 베팅 (사진을 보고 거는 정보 격차 방지)
- *  - 1인 1라운드 1베팅 (여러 명에 나눠 걸어 무조건 이득 보는 것 방지), 가챠권 1~3장
- *  - 정산: 끼니 마감(+10분) 뒤 우승자가 정해져 있으면 적중자에게 풀을 건 비율대로 (내림, 남는 장수는 많이 건 순)
- *          참가자 1명 · 모두 같은 후보 · 적중자 0명 · 그 끼니 식사 0개 → 전원 환불. 6시간 지나도 우승자 없으면 환불
+ *  - 1인 1라운드 1베팅 (여러 명에 나눠 걸어 무조건 이득 보는 것 방지), 가챠권 1~2장 (12-07: 3장 → 2장)
+ *  - 정산 (12-07 변경: 풀 나눠갖기 → 고정 2배): 끼니 마감(+10분) 뒤 우승자가 정해져 있으면
+ *          적중 = 건 장수 ×2 를 받고, 틀리면 건 장수를 잃는다.
+ *          그 끼니 식사 0개이거나 6시간 지나도 우승자가 없으면 전원 환불
  *          동점 공동 우승이면 공동 우승자 누구에게 걸었든 적중
  *  - 정산은 GET/POST 때 게으르게(lazy) 실행, 라운드 상태 조건부 업데이트로 딱 한 번만
  */
@@ -21,7 +22,8 @@ const SLOTS = ['아침', '점심', '저녁'] as const;
 type Slot = (typeof SLOTS)[number];
 /** 업로드 가능 시간 (분, KST) — src/lib/exif.ts isWithinMealSlot 과 동일 */
 const SLOT_WINDOW: Record<Slot, [number, number]> = { 아침: [270, 630], 점심: [630, 840], 저녁: [990, 1350] };
-const MAX_BET = 3;
+const MAX_BET = 2; // 12-07: 3 → 2
+const PAY_MULT = 2; // 12-07: 적중 시 건 장수 ×2
 
 const roundId = (date: string, slot: string) => `pred_${date}_${slot}`;
 const opensUntil = (date: string, slot: Slot) => kstToEpoch(date, SLOT_WINDOW[slot][0]);
@@ -41,23 +43,9 @@ async function settleDue(db: Db, now: number) {
     const bets = (await db.collection('prediction_bets').find({ roundId: r.id }).toArray()) as any[];
     const pool = bets.reduce((a, b) => a + b.amount, 0);
     const winners = bets.filter((b) => winnerSet.has(b.choice));
-    const distinctChoices = new Set(bets.map((b) => b.choice)).size;
-    let refund = !winner || bets.length < 2 || distinctChoices < 2 || winners.length === 0;
+    const refund = !winner; // 우승자가 없을 때만 전원 환불
     const payouts = new Map<string, number>();
-    if (!refund) {
-      const W = winners.reduce((a, b) => a + b.amount, 0);
-      let given = 0;
-      for (const b of winners) {
-        const p = Math.floor((pool * b.amount) / W);
-        payouts.set(b.member, p);
-        given += p;
-      }
-      const order = [...winners].sort((a, b) => b.amount - a.amount || a.createdAt - b.createdAt);
-      for (let i = 0; given < pool; i++, given++) {
-        const m = order[i % order.length].member;
-        payouts.set(m, (payouts.get(m) || 0) + 1);
-      }
-    }
+    if (!refund) for (const b of winners) payouts.set(b.member, b.amount * PAY_MULT);
     for (const b of bets) {
       const pay = refund ? b.amount : payouts.get(b.member) || 0;
       if (pay > 0) await grantGachaTickets(db, b.member, pay);
@@ -71,7 +59,7 @@ async function settleDue(db: Db, now: number) {
       { $set: { status: refund ? 'refunded' : 'settled', winningChoice: winner || null, settledAt: Date.now() } }
     );
     if (bets.length) {
-      const hitters = refund ? [] : winners.map((b) => `${b.member}(+${payouts.get(b.member)})`);
+      const hitters = refund ? [] : winners.length ? winners.map((b) => `${b.member}(+${payouts.get(b.member)})`) : ['없음'];
       const msg = refund
         ? `🎯 [예측] ${r.date} ${r.slot} — ${winner ? `우승 ${winner}, ` : ''}전원 환불 (풀 ${pool}장)`
         : `🎯 [예측] ${r.date} ${r.slot} 우승 ${winner}! 적중: ${hitters.join(', ')} (풀 ${pool}장)`;

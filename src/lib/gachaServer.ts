@@ -722,11 +722,20 @@ export async function getOrInitMachineState(
       startedAt: null,
       expiresAt: null,
     };
+    // 12-07: 연속 가챠 도중 만료되면 아직 시작도 안 한 유료 회차를 환불
+    //  (밀판 끼임으로 화면이 멈춰 하트비트가 끊겼을 때 남은 기회가 그냥 날아가던 문제)
+    //  진행 중이던 회차는 환불하지 않는다 — 결과가 나쁠 것 같을 때 창을 닫아 공짜로 다시 하는 걸 막기 위해
+    const L: any = existing.lock;
+    const totalPlays = Math.max(1, Number(L.totalPlays) || 1);
+    const remaining = Math.max(0, Number(L.remainingPlays) || 0);
+    const paid = Math.max(0, Number(L.paidTickets) || 0);
+    const refund = expiredMember && paid > 0 ? Math.max(0, paid - (totalPlays - remaining) - 1) : 0;
     const expiredSummary = expiredMember
-      ? `[${machineIndex + 1}번 가챠판] ${expiredMember}님의 조작 시간이 만료되어 잠금이 해제되었습니다.`
+      ? `[${machineIndex + 1}번 가챠판] ${expiredMember}님의 조작 시간이 만료되어 잠금이 해제되었습니다.${refund > 0 ? ` (남은 가챠권 ${refund}장 자동 환불)` : ''}`
       : existing.lastActionSummary;
-    await col.updateOne(
-      { _id: docId as any },
+    // 같은 턴에 대해 한 번만 (동시에 여러 요청이 와도 환불 중복 없음)
+    const swept = await col.updateOne(
+      { _id: docId as any, 'lock.active': true, 'lock.turnId': L.turnId ?? null, 'lock.expiresAt': L.expiresAt },
       {
         $set: {
           lock: clearedLock,
@@ -735,7 +744,10 @@ export async function getOrInitMachineState(
         },
       }
     );
-    if (expiredMember) {
+    if (swept.modifiedCount === 1 && refund > 0 && expiredMember) {
+      await grantGachaTickets(db, expiredMember, refund);
+    }
+    if (expiredMember && swept.modifiedCount === 1) {
       await recordGachaLog(db, {
         type: 'lock_expired',
         member: expiredMember,

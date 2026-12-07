@@ -18,11 +18,13 @@ const DAILY_MAX = 8;
 const LIFE_MS = 10 * 60_000;
 const PICK_DIST = 1.3;
 // 통로·광장 쪽 빈자리 (lobbyLayout 기준)
-const SPOTS: [number, number][] = [
+const SPOTS0: [number, number][] = [
   [-8.6, 0.2], [-7.2, 1.6], [-7.2, -1.6], [-9.6, -1.2], [-6.2, 6.0], [-6.2, -6.0],
   [-0.6, 2.4], [1.6, 2.5], [-2.4, 2.3], [-0.4, -2.6], [-2.2, -3.2], [2.2, -3.4],
   [3.8, 0.6], [5.6, 1.6], [3.9, -1.0], [6.4, 4.6], [6.4, -4.4], [8.9, 1.9], [8.9, -1.9], [1.0, 6.8], [-3.6, 7.0],
 ];
+// 12-08 로비 1.3배 확장
+const SPOTS: [number, number][] = SPOTS0.map(([x, z]) => [Math.round(x * 1.3 * 100) / 100, Math.round(z * 1.3 * 100) / 100]);
 type Gift = { id: string; x: number; z: number; spawnAt: number; expiresAt: number };
 type State = { _id: string; active: Gift | null; nextAt: number; date: string; count: number; last: { member: string; reward: number; at: number } | null };
 const kstHour = (now: number) => new Date(now + 9 * 3600_000).getUTCHours();

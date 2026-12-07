@@ -15,8 +15,9 @@ import { grantGachaTickets, isAdminAuthorized, recordGachaLog } from '@/lib/gach
  *  GET → 현재 상태 · POST {action:'start'} (관리자)
  */
 export const dynamic = 'force-dynamic';
-const QUIZ_O = { x: -8.4, z: 1.7, r: 1.35 };
-const QUIZ_X = { x: -8.4, z: -1.7, r: 1.35 };
+const LOBBY_S = 1.3; // 12-08 로비 1.3배 확장 (웹 lobbyLayout LOBBY_SCALE 과 같게)
+const QUIZ_O = { x: -8.4 * LOBBY_S, z: 1.7 * LOBBY_S, r: 1.35 };
+const QUIZ_X = { x: -8.4 * LOBBY_S, z: -1.7 * LOBBY_S, r: 1.35 };
 const JOIN_MS = 60_000;
 const Q_MS = 12_000;
 const REVEAL_MS = 5_000;

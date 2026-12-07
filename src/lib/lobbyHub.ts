@@ -63,8 +63,8 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 export function setLobbyPos(member: string, x: number, z: number, yaw: number, now = Date.now()) {
   hub().pos.set(member, {
     member,
-    x: Math.round(clamp(x, -12, 12) * 100) / 100, // 12-05: 구역별 홀 (x ±11, z ±8.2)
-    z: Math.round(clamp(z, -9, 9) * 100) / 100,
+    x: Math.round(clamp(x, -15.5, 15.5) * 100) / 100, // 12-08: 로비 1.3배 (x ±14.3, z ±10.66)
+    z: Math.round(clamp(z, -11.5, 11.5) * 100) / 100,
     yaw: Math.round(((yaw % 360) + 360) % 360),
     at: now,
   });

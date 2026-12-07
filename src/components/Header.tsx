@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Trophy, Plus, Utensils, Sparkles, HelpCircle, Lock, ShieldCheck, Bell, Gamepad2, Wallet, CalendarCheck, Radio, Dices, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Trophy, Plus, Utensils, Sparkles, HelpCircle, Lock, ShieldCheck, Bell, Gamepad2, Wallet, CalendarCheck, Radio, Dices, Blocks, ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface HeaderProps {
   onOpenNewMeal: () => void;
@@ -310,6 +310,22 @@ export const Header: React.FC<HeaderProps> = ({
               <Dices className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-fuchsia-300" />
               <span className="sm:hidden">타임</span>
               <span className="hidden sm:inline">타임어택</span>
+            </button>
+
+            {/* 5.5) 🧱 12-08 블록 마을 (village.silverruler.cloud · GCP gem) — 타임어택과 가챠 사이 */}
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window === 'undefined') return;
+                const savedMem = localStorage.getItem('aial_gacha_member') || '';
+                const qs = savedMem ? `?member=${encodeURIComponent(savedMem)}` : '';
+                window.location.href = `https://village.silverruler.cloud${qs}`;
+              }}
+              className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-lime-500/20 to-emerald-600/25 border border-lime-400/60 text-lime-200 hover:text-white hover:from-lime-500/35 hover:to-emerald-600/40 transition-all text-[11px] sm:text-sm font-black shrink-0 shadow-sm shadow-emerald-900/40 cursor-pointer"
+              title="블록 마을 · 12명이 함께 짓는 블록 월드"
+            >
+              <Blocks className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-lime-300" />
+              <span>마을</span>
             </button>
 
             {/* 6) UFO 가챠게임 버튼 (서버 설정에 따라 4000 Jolt / 4100 Rapier 즉시 스위칭 리다이렉션) */}

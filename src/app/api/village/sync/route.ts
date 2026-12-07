@@ -2,7 +2,7 @@
 import { NextRequest } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { isMemberName, jsonNoStore } from '@/lib/arcade';
-import { activePlayers, claimVillage, ensureVillage, opsSince, setPlayer, vs } from '@/lib/village';
+import { activePlayers, claimVillage, ensureVillage, opsSince, savePos, setPlayer, vs } from '@/lib/village';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
   const member = String(body?.member || '');
   if (isMemberName(member)) {
     if (!claimVillage(member, String(body?.cid || ''))) return jsonNoStore({ success: false, kicked: true, message: `${member}님은 다른 기기에서 마을에 접속 중이에요.` }, 409);
-    if (body?.pos) setPlayer(member, body.pos);
+    if (body?.pos) { setPlayer(member, body.pos); savePos(db, member).catch(() => {}); }
   }
   const { ops, resync } = opsSince(Number(body?.since) || 0);
   return jsonNoStore({ success: true, seq: vs().seq, resync, ops: ops.map((o) => ({ s: o.seq, x: o.x, y: o.y, z: o.z, b: o.b, m: o.member })), players: activePlayers().filter((p) => p.member !== member) });

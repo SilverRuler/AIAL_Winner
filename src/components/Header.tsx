@@ -269,7 +269,18 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="hidden sm:inline">안내</span>
             </button>
 
-            {/* 3) 명예의 전당 */}
+            {/* 3) 잔고 (운영자 잔고) */}
+            <button
+              onClick={onOpenOperatorBalance}
+              className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-900 border border-emerald-500/40 text-emerald-300 hover:text-white hover:bg-emerald-500/15 hover:border-emerald-400/70 transition-all text-[11px] sm:text-sm font-semibold shrink-0 cursor-pointer"
+              title="운영자 솔라나(SOL) 리워드 잔고 및 시세 확인"
+            >
+              <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" />
+              <span className="sm:hidden">잔고</span>
+              <span className="hidden sm:inline">잔고</span>
+            </button>
+
+            {/* 4) 명예의 전당 (12-08: 잔고와 자리 바꿈) */}
             <button
               onClick={onOpenLeaderboard}
               className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-900 border border-amber-500/30 text-amber-300 hover:bg-amber-500/10 hover:border-amber-500/60 transition-all text-[11px] sm:text-sm font-semibold shrink-0 cursor-pointer"
@@ -280,17 +291,6 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="px-1.5 py-0.2 bg-amber-500/20 rounded-full text-[10px] sm:text-[11px] font-bold">
                 {totalWinsCount}W
               </span>
-            </button>
-
-            {/* 4) 잔고 (운영자 잔고) */}
-            <button
-              onClick={onOpenOperatorBalance}
-              className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-900 border border-emerald-500/40 text-emerald-300 hover:text-white hover:bg-emerald-500/15 hover:border-emerald-400/70 transition-all text-[11px] sm:text-sm font-semibold shrink-0 cursor-pointer"
-              title="운영자 솔라나(SOL) 리워드 잔고 및 시세 확인"
-            >
-              <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400" />
-              <span className="sm:hidden">잔고</span>
-              <span className="hidden sm:inline">잔고</span>
             </button>
 
             {/* 5) 실시간 눈치 미니게임 (mini.silverruler.xyz · 가챠게임 바로 왼쪽)

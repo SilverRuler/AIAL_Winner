@@ -14,11 +14,13 @@ export async function GET(request: NextRequest) {
   const page = Math.max(0, Number(sp.get('page')) || 0);
   const q: Record<string, unknown> = {};
   if (filter === 'break') q.to = 0;
+  if (filter === 'all') q.system = { $ne: true };
   if (filter === 'mine') { q.fromOwner = member; q.to = 0; q.member = { $ne: member }; }
   const docs = (await db.collection('village_edits').find(q).sort({ seq: -1 }).skip(page * 200).limit(200).toArray()) as any[];
   // 같은 사람 · 같은 종류(놓기/부수기) · 같은 원래 주인 · 1분 안 → 한 줄로 묶기
-  const rows: { member: string; kind: 'place' | 'break'; owner: string; count: number; at: number; x: number; y: number; z: number; area: string }[] = [];
+  const rows: { member: string; kind: 'place' | 'break' | 'house'; owner: string; count: number; at: number; x: number; y: number; z: number; area: string; house?: string }[] = [];
   for (const d of docs) {
+    if (d.house) { rows.push({ member: d.member, kind: 'house', owner: '', count: d.count || 0, at: d.at, x: d.x, y: d.y, z: d.z, area: d.area, house: d.house }); continue; }
     const kind = d.to === 0 ? 'break' : 'place';
     const owner = kind === 'break' ? String(d.fromOwner || '') : '';
     const last = rows[rows.length - 1];

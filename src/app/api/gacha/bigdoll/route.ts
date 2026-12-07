@@ -8,13 +8,13 @@ import type { GachaWinRecord } from '@/types/gacha';
 /**
  * 🧸 대형 피규어 — 10.00초 맞추기 (2026-12-06, 란기쿠 · 레제 수영복 — body/query 의 doll 로 구분)
  *  - 가챠권 5장 = 1판. 디지털 숫자가 5.00 → 15.00 → 5.00 으로 계속 오간다 (12-06 변경: 0~20 → 5~15, 실제 시간의 2배속: 5초에 5→15).
- *  - STOP 을 눌렀을 때 숫자가 9.95 ~ 10.05 (0.01초 단위, 12-07 확대: 원래 10.00 만) 이면 문이 열리고 0.008 SOL.
+ *  - STOP 을 눌렀을 때 숫자가 9.95 ~ 10.05 (0.01초 단위, 12-07 확대: 원래 10.00 만) 이면 문이 열리고 0.0008 SOL (12-07: 0.008 → 1/10).
  *  - 숫자는 서버가 정한 시작 시각 기준 같은 식(웹 BigDollStage.tsx valueAt)으로 계산한다.
  *    누른 시각은 화면이 보낸 값을 쓰되 서버 기준 [지금-0.4초, 지금] 안으로 제한 (다트와 같은 방식).
  */
 export const dynamic = 'force-dynamic';
 const COST = 1; // 12-06: 5장 → 1장
-const REWARD_SOL = 0.008;
+const REWARD_SOL = 0.0008; // 12-07: 0.008 → 0.0008 (1/10)
 // 12-06: 기계 2대 — 란기쿠(숫자 속도 0.8배로 느리게: 5→15 에 6.25초) · 레제 수영복(5초). 웹 BigDollStage.tsx BIG_DOLLS 와 같아야 한다.
 type DollCfg = { doll: 'rangiku' | 'reze'; key: 'bigdoll' | 'bigreze'; name: string; halfMs: number };
 const DOLLS: Record<string, DollCfg> = {

@@ -6,6 +6,7 @@
  *  - 출처는 호출 스택의 app/api/<경로>/route 로 정한다 (Next 빌드 결과에도 경로가 남음).
  */
 import type { Collection, Db } from 'mongodb';
+import { workAsyncStorage } from 'next/dist/server/app-render/work-async-storage.external';
 
 export const LEDGER = 'ticket_ledger';
 
@@ -41,11 +42,29 @@ const SOURCES: [string, string][] = [
   ['admin', '🛠️ 관리자'],
 ];
 
-function sourceFromStack(): { label: string; path: string } {
+export function routeFromRequest(): string {
+  // Next 가 요청마다 들고 있는 작업 저장소의 route (예: /api/gacha/medal). Turbopack 빌드는 스택에 경로가 안 남아서 이게 1순위
+  try {
+    const r = (workAsyncStorage.getStore() as any)?.route;
+    return typeof r === 'string' ? r.replace(/^\/?api\//, '').replace(/\/route$/, '') : '';
+  } catch {
+    return '';
+  }
+}
+
+function sourceFromStack(): { label: string; path: string; raw?: string } {
+  const fromReq = routeFromRequest();
+  if (fromReq) {
+    const hit = SOURCES.find(([p]) => fromReq === p || fromReq.startsWith(p + '/'));
+    return { label: hit ? hit[1] : fromReq, path: fromReq };
+  }
+  const lim = Error.stackTraceLimit;
+  Error.stackTraceLimit = 60; // 깊은 호출에서도 route 프레임까지 보이게
   const st = new Error().stack || '';
+  Error.stackTraceLimit = lim;
   const m = st.match(/app[\\/]api[\\/]([\w\-\\/\[\]]+?)[\\/]route/);
   const path = m ? m[1].replace(/\\/g, '/') : '';
-  if (!path) return { label: '기타', path: '' };
+  if (!path) return { label: '기타', path: '', raw: st.split('\n').slice(1, 30).map((l) => l.trim()).join(' | ').slice(0, 2500) };
   const hit = SOURCES.find(([p]) => path === p || path.startsWith(p + '/'));
   return { label: hit ? hit[1] : path, path };
 }
@@ -67,11 +86,11 @@ async function balance(c: Collection, member: string): Promise<number | null> {
 
 function wrapTickets(c: Collection, db: Db): Collection {
   const ledger = () => db.collection(LEDGER);
-  const record = (member: string, before: number | null, after: number | null, src: { label: string; path: string }) => {
+  const record = (member: string, before: number | null, after: number | null, src: { label: string; path: string; raw?: string }) => {
     const b = before ?? 0, a = after ?? 0;
     if (a === b) return;
     ledger()
-      .insertOne({ member, delta: a - b, after: a, source: src.label, path: src.path, at: Date.now() } as any)
+      .insertOne({ member, delta: a - b, after: a, source: src.label, path: src.path, at: Date.now(), ...(src.raw ? { raw: src.raw } : {}) } as any)
       .catch((e) => console.warn('ticket ledger', e));
   };
   return new Proxy(c, {

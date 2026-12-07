@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
-import { LEDGER } from '@/lib/ticketLedger';
+import { LEDGER, routeFromRequest } from '@/lib/ticketLedger';
 
 /**
  * 🔔 12-07 가챠권 내역 — GET ?member=이름&page=1&limit=20
@@ -33,6 +33,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(
     {
       success: true,
+      ctx: routeFromRequest(), // 출처 판별 동작 확인용
       member,
       balance: Math.floor(Number((bal as any)?.tickets) || 0),
       total,

@@ -42,7 +42,9 @@ async function state(db: any, now: number): Promise<State> {
   }
   if (s.active && s.active.expiresAt < now) {
     const next = now + rand(30, 90) * 60_000;
-    await col.updateOne({ _id: 'treasure', 'active.id': s.active.id }, { $set: { active: null, nextAt: next } });
+    const gone = await col.updateOne({ _id: 'treasure', 'active.id': s.active.id }, { $set: { active: null, nextAt: next } });
+    // 🔔 12-07 알림: 아무도 못 주워 사라짐 (한 번만)
+    if (gone.modifiedCount) await recordGachaLog(db, { type: 'treasure_expire' as any, member: 'SYSTEM', message: '🎁 [로비 선물] 아무도 줍지 않아 선물상자가 사라졌어요', meta: { id: s.active.id }, createdAt: now }).catch(() => {});
     s.active = null;
     s.nextAt = next;
   }
@@ -59,6 +61,7 @@ async function spawn(db: any, s: State, now: number) {
     s.active = gift;
     s.count++;
     addLobbyChat('🎁', '로비 어딘가에 선물상자가 떨어졌어요! 먼저 줍는 사람이 가챠권을 받아요 🎁', now, true);
+    await recordGachaLog(db, { type: 'treasure_spawn' as any, member: 'SYSTEM', message: '🎁 [로비 선물] 로비 어딘가에 선물상자(가챠권 1~3장)가 떨어졌어요! 10분 안에 먼저 줍는 사람이 가져가요', meta: { id: gift.id }, createdAt: now }).catch(() => {});
   }
 }
 

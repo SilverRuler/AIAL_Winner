@@ -25,7 +25,8 @@ import type { GachaRarity, GachaWinRecord } from '@/types/gacha';
 const MACHINE_ID = 'medal_pusher';
 const COLL = 'gacha_medal_machine';
 export const MEDALS_PER_TICKET = 30;
-const MEDAL_DAILY_TICKET_LIMIT = 3; // 하루 메달 구매: 가챠권 3장(90개)까지
+// 12-07: 하루 메달 구매 제한 없음 (오늘 산 장수만 기록해서 보여줌)
+const MEDAL_BUY_COUNT_ONLY = 1_000_000_000;
 const MEDAL_DAILY_PRIZE_LIMIT = 8; // 하루 상품 당첨 최대 8회
 const MEDAL_MIN_INSERT_PER_PRIZE = 8; // 상품 1개 당첨마다 최소 8개는 투입해야 인정
 const MEDAL_PRIZE_REWARD = scaleGachaSol(0.001); // SOL (레어 배수 별도, 시즌2: 1/10)
@@ -212,7 +213,7 @@ export async function POST(request: NextRequest) {
         turnId: doc.lock && doc.lock.member === member && doc.lock.expiresAt > now ? doc.lock.turnId : null,
         field: { medals: doc.medals || [], prizes: doc.prizes || [], pp: typeof doc.pusherPhase === "number" ? doc.pusherPhase : 0 },
         refill: refillView(doc.prizes, now),
-        dailyBuy: { used: Number(quotaDoc?.count) || 0, limit: MEDAL_DAILY_TICKET_LIMIT },
+        dailyBuy: { used: Number(quotaDoc?.count) || 0, limit: null },
         config: { medalsPerTicket: MEDALS_PER_TICKET, prizeReward: MEDAL_PRIZE_REWARD, prizeDailyLimit: MEDAL_DAILY_PRIZE_LIMIT },
       });
     }
@@ -250,13 +251,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: true, turnId: lock.turnId, medals: await memberMedals(db, member), lock: lockView(lock, now) });
       }
 
-      const quota = await tryConsumeDailyQuota(db, member, 'medal_buy', 1, MEDAL_DAILY_TICKET_LIMIT, now);
-      if (!quota.allowed) {
-        return NextResponse.json(
-          { success: false, turnId: lock.turnId, message: `오늘 메달 구매 한도(가챠권 ${MEDAL_DAILY_TICKET_LIMIT}장)를 모두 사용했습니다. 내일 다시 도전해주세요!` },
-          { status: 429 }
-        );
-      }
+      const quota = await tryConsumeDailyQuota(db, member, 'medal_buy', 1, MEDAL_BUY_COUNT_ONLY, now); // 제한 없이 카운트만
       const ticketRes = (await db.collection('gacha_tickets').findOneAndUpdate(
         { _id: member as any, tickets: { $gte: 1 } },
         { $inc: { tickets: -1, totalPlayed: 1, medals: MEDALS_PER_TICKET }, $set: { updatedAt: now } },
@@ -281,7 +276,7 @@ export async function POST(request: NextRequest) {
         bought: MEDALS_PER_TICKET,
         lock: lockView(lock, now),
         ticketsByMember: await getAllMemberTicketBalances(db),
-        dailyBuy: { used: quota.usedAfter, limit: MEDAL_DAILY_TICKET_LIMIT },
+        dailyBuy: { used: quota.usedAfter, limit: null },
       });
     }
 

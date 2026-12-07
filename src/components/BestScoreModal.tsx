@@ -300,11 +300,10 @@ export const BestScoreModal: React.FC<BestScoreModalProps> = ({
                           }
                           className="relative aspect-[4/3] w-full overflow-hidden bg-slate-950 cursor-pointer group"
                         >
-                          <img
+                          <RetryImg
                             src={m.imageUrl}
                             alt={m.menuName}
                             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                            loading="lazy"
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-black/30 opacity-50 group-hover:opacity-30 transition-opacity" />
 
@@ -432,3 +431,40 @@ export const BestScoreModal: React.FC<BestScoreModalProps> = ({
     </div>
   );
 };
+
+
+/** 12-07: 베스트 스코어 사진 — 바로 불러오고(lazy 아님), 실패하면 한 번 자동 재시도, 그래도 안 되면 다시 불러오기 버튼 */
+function RetryImg({ src, alt, className }: { src: string; alt: string; className?: string }) {
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const url = attempt === 0 ? src : `${src}${src.includes('?') ? '&' : '?'}r=${attempt}`;
+  if (failed) {
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setFailed(false);
+          setAttempt((a) => a + 1);
+        }}
+        className="w-full h-full flex flex-col items-center justify-center gap-1 text-[11px] text-slate-400 bg-slate-900 cursor-pointer"
+      >
+        <span className="text-lg">🖼️</span>
+        사진을 불러오지 못했어요 · 다시 불러오기
+      </button>
+    );
+  }
+  return (
+    <img
+      key={url}
+      src={url}
+      alt={alt}
+      className={className}
+      decoding="async"
+      onError={() => {
+        if (attempt < 1) setAttempt((a) => a + 1);
+        else setFailed(true);
+      }}
+    />
+  );
+}

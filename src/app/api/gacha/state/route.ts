@@ -181,8 +181,15 @@ export async function GET(request: NextRequest) {
     const seasonWinsByMember: Record<string, number> = {};
     const prevWinsByMember: Record<string, number> = {};
     const seasonLastWin: Record<string, string> = {};
+    // 12-07: 명예의 전당에 🌈 무지개 · ✨ 황금 상품 수 함께 표시 (시즌별)
+    const rareBy: Record<'cur' | 'prev', Record<string, { rainbow: number; gold: number }>> = { cur: {}, prev: {} };
     for (const doc of allWinsRaw as any[]) {
       if (!doc?.member) continue;
+      if (doc.rarity === 'rainbow' || doc.rarity === 'gold') {
+        const bucket = rareBy[(doc.createdAt || 0) >= seasonStartAt ? 'cur' : 'prev'];
+        const e = (bucket[doc.member] ||= { rainbow: 0, gold: 0 });
+        e[doc.rarity as 'rainbow' | 'gold']++;
+      }
       if ((doc.createdAt || 0) >= seasonStartAt) {
         seasonWinsByMember[doc.member] = (seasonWinsByMember[doc.member] || 0) + 1;
         if (!seasonLastWin[doc.member] && doc.createdAt) seasonLastWin[doc.member] = new Date(doc.createdAt + 9 * 3600 * 1000).toISOString().replace('T', ' ').substring(0, 16);
@@ -194,7 +201,7 @@ export async function GET(request: NextRequest) {
       ? MEMBERS.map((m) => {
           const totalWins = prevWinsByMember[m.name] || 0;
           const totalSubmissions = Number(baselinePlayed[m.name]) || 0;
-          return { member: m.name, totalSubmissions, totalWins, usedWins: 0, availableWins: 0, winRate: totalSubmissions > 0 ? Math.min(100, Math.round((totalWins / totalSubmissions) * 100)) : 0 };
+          return { member: m.name, totalSubmissions, totalWins, usedWins: 0, availableWins: 0, winRate: totalSubmissions > 0 ? Math.min(100, Math.round((totalWins / totalSubmissions) * 100)) : 0, rainbow: rareBy.prev[m.name]?.rainbow || 0, gold: rareBy.prev[m.name]?.gold || 0 };
         }).sort(sortStats)
       : [];
 
@@ -213,6 +220,8 @@ export async function GET(request: NextRequest) {
         availableWins,
         winRate,
         lastWinDate: seasonStartAt ? seasonLastWin[m.name] : lastWinDateByMember[m.name],
+        rainbow: (seasonStartAt ? rareBy.cur : { ...rareBy.prev })[m.name]?.rainbow || 0,
+        gold: (seasonStartAt ? rareBy.cur : { ...rareBy.prev })[m.name]?.gold || 0,
       };
     }).sort(sortStats);
 

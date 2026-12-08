@@ -2,7 +2,7 @@
 import { NextRequest } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { isMemberName, jsonNoStore } from '@/lib/arcade';
-import { isAdminAuthorized } from '@/lib/gachaServer';
+import { isVillageAdmin } from '@/lib/villageAdmin';
 import { BOARD, LANDMARKS, PLAZA, PLOTS, PLOT_SIZE, assignPlot, chunksB64, claimVillage, dailyInfo, ensureVillage, getInv, getPos, vs } from '@/lib/village';
 import { plotNo } from '@/lib/villageLayout';
 import { plotSign, plotSpawn } from '@/lib/villageLayout';
@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
   const sp = new URL(request.url).searchParams;
   const member = sp.get('member') || '';
   const cid = sp.get('cid') || '';
-  const admin = isAdminAuthorized(request);
+  const admin = isVillageAdmin(request);
   let myPlot = -1, left: number | null = null, limit: number | null = null;
   let inv: Record<string, number> | null = null, extra: number | null = null;
   let lastPos: { x: number; y: number; z: number; yaw: number } | null = null;

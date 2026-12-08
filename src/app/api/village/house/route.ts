@@ -2,7 +2,7 @@
 import { NextRequest } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { isMemberName, jsonNoStore } from '@/lib/arcade';
-import { isAdminAuthorized } from '@/lib/gachaServer';
+import { isVillageAdmin } from '@/lib/villageAdmin';
 import { buildHouse, claimVillage, ensureVillage, getInv, houseAt, removeHouse, vs } from '@/lib/village';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +12,7 @@ export async function POST(request: NextRequest) {
   if (!db) return jsonNoStore({ success: false, message: 'DB 연결 실패' }, 500);
   await ensureVillage(db);
   const body = await request.json().catch(() => null);
-  const admin = isAdminAuthorized(request, body);
+  const admin = isVillageAdmin(request);
   const member = String(body?.member || '');
   const house = String(body?.house || '');
   if (admin && body?.plot) {

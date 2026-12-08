@@ -339,6 +339,11 @@ export function houseCells(n: number, key: string): { x: number; y: number; z: n
 // ---------------------------------------------------------------------------
 // 🏫🏪🎱 공용 건물 (12-08) — 가운데 공원, 광장(남쪽 +z)을 바라봄. 주인 = DECOR (부서지면 1시간 뒤 복구)
 // ---------------------------------------------------------------------------
+/** 학교 칠판 (검정 블록 8×2, 앞면 +z) — 눌러서 낙서 */
+export const BOARD = { x0: 40, x1: 47, y0: 5, y1: 6, z: 38 };
+/** 화면에 보이는 집 터 번호: 운영자 터(index 10)는 #13 마을 회관, 뒤 두 집은 하나씩 당김 */
+export const plotNo = (i: number) => (i === 10 ? 13 : i > 10 ? i : i + 1);
+
 export const LANDMARKS = [
   { key: 'school', name: '학교', icon: '🏫', x0: 35, x1: 52, z0: 37, z1: 58, spawn: { x: 43.5, z: 62, yaw: 180 }, sign: { x: 39, z: 60, yaw: 0 } },
   { key: 'store', name: '편의점', icon: '🏪', x0: 75, x1: 83, z0: 48, z1: 58, spawn: { x: 79.5, z: 62, yaw: 180 }, sign: { x: 76, z: 60, yaw: 0 } },

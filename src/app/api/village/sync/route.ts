@@ -2,7 +2,7 @@
 import { NextRequest } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { isMemberName, jsonNoStore } from '@/lib/arcade';
-import { activePlayers, chatsSince, claimVillage, ensureVillage, opsSince, savePos, setPlayer, vs } from '@/lib/village';
+import { activePlayers, boardVer, chatsSince, claimVillage, ensureVillage, opsSince, savePos, setPlayer, vs } from '@/lib/village';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,5 +17,5 @@ export async function POST(request: NextRequest) {
     if (body?.pos) { setPlayer(member, body.pos); savePos(db, member).catch(() => {}); }
   }
   const { ops, resync } = opsSince(Number(body?.since) || 0);
-  return jsonNoStore({ success: true, seq: vs().seq, resync, ops: ops.map((o) => ({ s: o.seq, x: o.x, y: o.y, z: o.z, b: o.b, m: o.member })), players: activePlayers().filter((p) => p.member !== member), chats: chatsSince(Number(body?.chatSince) || 0) });
+  return jsonNoStore({ success: true, seq: vs().seq, resync, ops: ops.map((o) => ({ s: o.seq, x: o.x, y: o.y, z: o.z, b: o.b, m: o.member })), players: activePlayers().filter((p) => p.member !== member), chats: chatsSince(Number(body?.chatSince) || 0), boardVer: boardVer() });
 }

@@ -8,9 +8,9 @@
 import { Binary, type Db } from 'mongodb';
 import { MEMBERS } from '@/constants/members';
 import { kstDate } from '@/lib/arcade';
-import { ADMIN_PLOT, CN, CS, DECOR, FENCE, GROUND, HOUSES, LANDMARKS, PLAZA, PLOTS, PLOT_SIZE, VH, VW, generateWorld, houseCells, landmarkCells, plotXZ } from '@/lib/villageLayout';
+import { ADMIN_PLOT, BOARD, CN, CS, DECOR, FENCE, GROUND, HOUSES, LANDMARKS, PLAZA, PLOTS, PLOT_SIZE, VH, VW, generateWorld, houseCells, landmarkCells, plotXZ } from '@/lib/villageLayout';
 
-export { ADMIN_PLOT, CN, CS, DECOR, FENCE, GROUND, HOUSES, LANDMARKS, PLAZA, PLOTS, PLOT_SIZE, VH, VW };
+export { ADMIN_PLOT, BOARD, CN, CS, DECOR, FENCE, GROUND, HOUSES, LANDMARKS, PLAZA, PLOTS, PLOT_SIZE, VH, VW };
 export const MAX_BLOCK = 33;
 /** 🪙 SOL 상점 블록 (금 19 + 21~33) — 놓을 때 내 보관함에서 1개씩 차감, 내가 놓은 걸 내가 부수면 1개 돌려받음 */
 export const PREMIUM: Record<number, { name: string; sol: number }> = {
@@ -317,7 +317,7 @@ export function chunksB64(): Record<string, string> {
 }
 
 const REASON = {
-  range: '마을 밖이에요', floor: '바닥은 부술 수 없어요', fence: '울타리는 바꿀 수 없어요', plaza: '광장은 관리자만 꾸밀 수 있어요',
+  range: '마을 밖이에요', board: '칠판은 부술 수 없어요 · 눌러서 낙서해 보세요', floor: '바닥은 부술 수 없어요', fence: '울타리는 바꿀 수 없어요', plaza: '광장은 관리자만 꾸밀 수 있어요',
   plot: '남의 집 터예요', empty: '빈 집 터예요 (주인 배정 전)', occupied: '이미 블록이 있어요', nothing: '부술 블록이 없어요',
 limit: '오늘 놓을 수 있는 블록을 다 썼어요 (상점에서 추가 블록을 살 수 있어요)', premium: '보관함에 이 블록이 없어요 (🛒 상점)', block: '없는 블록이에요',
 } as const;
@@ -346,6 +346,7 @@ export async function applyEdits(db: Db, member: string, admin: boolean, ops: { 
       const cur = getBlock(x, y, z);
       if (y === 0) return rej('floor');
       if (cur === FENCE || b === FENCE) return rej('fence');
+      if (!admin && z === BOARD.z && y >= BOARD.y0 && y <= BOARD.y1 && x >= BOARD.x0 && x <= BOARD.x1) return rej('board');
       const area = areaOf(x, z);
       if (!admin) {
         if (area === -1) return rej('plaza');
@@ -588,4 +589,44 @@ export function topMap() {
     for (let y = VH - 1; y >= 0; y--) { const b = getBlock(x, y, z); if (b) { top[z * VW + x] = b; h[z * VW + x] = y; break; } }
   }
   return { w: VW, top: top.toString('base64'), h: h.toString('base64') };
+}
+
+// ---------------------------------------------------------------------------
+// 🖍️ 학교 칠판 낙서 — 획(stroke) 목록, 직접 지우기 전엔 계속 남음 (village_board)
+// ---------------------------------------------------------------------------
+export type Stroke = { c: string; w: number; p: number[]; m?: string };
+const BOARD_COLORS = new Set(['#f8fafc', '#fde047', '#f9a8d4', '#7dd3fc', '#86efac', '#fca5a5', 'e']);
+const BOARD_MAX_POINTS = 120_000;
+const bs = () => { const g = globalThis as any; return (g.__villageBoard ??= { loaded: false, ver: 0, strokes: [] as Stroke[], points: 0 }); };
+async function loadBoard(db: Db) {
+  const b = bs(); if (b.loaded) return b;
+  const d = (await db.collection('village_board').findOne({ _id: 'school' as any })) as any;
+  b.ver = d?.ver || 0; b.strokes = d?.strokes || []; b.points = b.strokes.reduce((n: number, s: Stroke) => n + s.p.length / 2, 0); b.loaded = true;
+  return b;
+}
+export async function getBoard(db: Db) { const b = await loadBoard(db); return { ver: b.ver, strokes: b.strokes }; }
+export const boardVer = () => bs().ver;
+export async function addStrokes(db: Db, member: string, raw: any[]): Promise<{ ok: boolean; message?: string; ver: number }> {
+  const b = await loadBoard(db);
+  const add: Stroke[] = [];
+  for (const r of (Array.isArray(raw) ? raw : []).slice(0, 30)) {
+    const c = String(r?.c || ''); if (!BOARD_COLORS.has(c)) continue;
+    const w = Math.max(1, Math.min(40, Math.round(Number(r?.w) || 4)));
+    const p = (Array.isArray(r?.p) ? r.p : []).slice(0, 1200).map((v: any, i: number) => Math.max(0, Math.min(i % 2 ? 255 : 1023, Math.round(Number(v) || 0))));
+    if (p.length < 2) continue;
+    add.push({ c, w, p: p.length % 2 ? p.slice(0, -1) : p, m: member });
+  }
+  if (!add.length) return { ok: false, message: '그린 내용이 없어요', ver: b.ver };
+  const pts = add.reduce((n, s) => n + s.p.length / 2, 0);
+  if (b.points + pts > BOARD_MAX_POINTS) return { ok: false, message: '칠판이 꽉 찼어요 · 🧽 전체 지우기 후 다시 그려 주세요', ver: b.ver };
+  b.strokes.push(...add); b.points += pts; b.ver++;
+  await db.collection('village_board').updateOne({ _id: 'school' as any }, { $push: { strokes: { $each: add } } as any, $set: { ver: b.ver, updatedAt: Date.now(), lastBy: member } }, { upsert: true });
+  return { ok: true, ver: b.ver };
+}
+export async function clearBoard(db: Db, member: string) {
+  const b = await loadBoard(db);
+  if (b.strokes.length) await db.collection('village_board_bak').insertOne({ at: Date.now(), by: member, strokes: b.strokes } as any);
+  b.strokes = []; b.points = 0; b.ver++;
+  await db.collection('village_board').updateOne({ _id: 'school' as any }, { $set: { ver: b.ver, strokes: [], updatedAt: Date.now(), clearedBy: member } }, { upsert: true });
+  return { ok: true, ver: b.ver };
 }

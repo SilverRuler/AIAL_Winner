@@ -29,11 +29,13 @@ const SEG = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12,
 const R_MM = 170;
 export const dynamic = 'force-dynamic';
 const TIERS: [number, number][] = [
-  [150, 10],
-  [130, 5],
-  [110, 3],
-  [90, 2],
-  [70, 1],
+  // 12-08: 기준 완화 (40·60·80·100·120·140점)
+  [140, 10],
+  [120, 7],
+  [100, 5],
+  [80, 3],
+  [60, 2],
+  [40, 1],
 ];
 /** 판 움직임 — 웹(DartsStage.tsx)과 같은 식 */
 type Spin = { th0: number; w: number; ph: number };

@@ -59,7 +59,7 @@ const worth = (id: number) => {
   return 4;
 };
 
-export type Ev = { who: 0 | 1; kind: 'play' | 'flip' | 'take' | 'steal' | 'jjok' | 'ppuk' | 'ddadak' | 'sweep' | 'eatppuk' | 'go' | 'stop'; cards?: number[]; n?: number };
+export type Ev = { who: 0 | 1; kind: 'play' | 'flip' | 'take' | 'steal' | 'jjok' | 'ppuk' | 'ddadak' | 'sweep' | 'eatppuk' | 'go' | 'stop' | 'shake'; cards?: number[]; n?: number };
 export type Result = { winner: 0 | 1 | null; points: number; base: number; mult: string[]; goBy: number };
 export type Game = {
   hands: [number[], number[]];
@@ -67,6 +67,8 @@ export type Game = {
   pile: number[];
   caps: [number[], number[]];
   go: [number, number];
+  /** 흔들기 (처음 손패에 같은 달 3장을 보여 주면 이겼을 때 ×2) */
+  shake: [boolean, boolean];
   goScore: [number, number];
   turn: 0 | 1;
   phase: 'play' | 'gostop' | 'over';
@@ -98,6 +100,7 @@ export function newGame(): Game {
       pile: d.slice(28),
       caps: [[], []],
       go: [0, 0],
+      shake: [false, false],
       goScore: [0, 0],
       turn: 0,
       phase: 'play',
@@ -228,6 +231,7 @@ function finish(g: Game, winner: 0 | 1 | null) {
   if (me.pi > 0 && op.nPi > 0 && op.nPi <= 5) (pts *= 2), mult.push('피박');
   if (me.gwang > 0 && op.nGwang === 0) (pts *= 2), mult.push('광박');
   if (me.nYeol >= 7) (pts *= 2), mult.push('멍박');
+  if (g.shake[winner]) (pts *= 2), mult.push('흔들기');
   if (g.go[1 - winner] > 0) mult.push('고박');
   g.result = { winner, points: pts, base: me.total, mult, goBy: n };
 }
@@ -262,6 +266,13 @@ export function aiTurn(g: Game) {
   play(g, 1, bestCard, bestPick);
 }
 
+/** 손패에 같은 달 3장 이상이 있는지 */
+export function canShake(hand: number[]) {
+  const c: Record<number, number> = {};
+  for (const x of hand) c[monthOf(x)] = (c[monthOf(x)] || 0) + 1;
+  return Object.values(c).some((n) => n >= 3);
+}
+
 /** 화면용: 내(0) 시점 */
 export function view(g: Game) {
   const s0 = scoreOf(g.caps[0]);
@@ -274,6 +285,7 @@ export function view(g: Game) {
     caps: [g.caps[0].slice(), g.caps[1].slice()],
     score: [s0, s1],
     go: g.go,
+    shake: g.shake,
     turn: g.turn,
     phase: g.phase,
     result: g.result,

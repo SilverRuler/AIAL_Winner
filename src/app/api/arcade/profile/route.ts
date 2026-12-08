@@ -61,6 +61,8 @@ export const ACHIEVEMENTS: { id: string; label: string; desc: string; goal: (s: 
   { id: 'meal_20', label: '전설의 미식가', desc: '식사배틀 우승 20회', goal: (s) => [s.mealWins, 20] },
   { id: 'runner_up', label: '아슬아슬 전문', desc: '식사배틀 2등 5회', goal: (s) => [s.secondPlaces, 5] },
   { id: 'meal_sweep', label: '오늘의 신', desc: '식사배틀 하루 아침·점심·저녁 모두 우승', goal: (s) => [s.mealSweeps, 1] },
+  { id: 'meal_sweep_3', label: "오늘의 신 '3연'", desc: '식사배틀 하루 아침·점심·저녁 모두 우승(오늘의 신)을 3회 달성', goal: (s) => [s.mealSweeps, 3] }, // 12-08
+  { id: 'meal_sweep_5', label: "오늘의 신 '5연'", desc: '식사배틀 하루 아침·점심·저녁 모두 우승(오늘의 신)을 5회 달성', goal: (s) => [s.mealSweeps, 5] }, // 12-08
   { id: 'meal_breakfast', label: '아침의 신', desc: '식사배틀 아침 우승 누적 10회', goal: (s) => [s.mealSlotWins['아침'] || 0, 10] },
   { id: 'meal_lunch', label: '점심의 신', desc: '식사배틀 점심 우승 누적 10회', goal: (s) => [s.mealSlotWins['점심'] || 0, 10] },
   { id: 'meal_dinner', label: '저녁의 신', desc: '식사배틀 저녁 우승 누적 10회', goal: (s) => [s.mealSlotWins['저녁'] || 0, 10] },

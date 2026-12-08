@@ -61,12 +61,13 @@ type State = {
   chatSeq: number;
   chatAt: Map<string, number>;
   restoreTimer: ReturnType<typeof setInterval> | null;
+  base: { b: Uint8Array[]; o: Uint8Array[] } | null; // 기본 지형 기준 (공용·광장만, b=0 은 관리 안 함)
   houseCell: Map<string, string>; // 산 집의 칸 → 집 id (집 블록은 부숴도 특별 블록 환급 없음)
 };
 const g = globalThis as unknown as { __village?: State };
 export function vs(): State {
   if (!g.__village) {
-    g.__village = { ready: null, blocks: [], owners: [], seq: 0, savedSeq: 0, ring: [], players: new Map(), claims: new Map(), plots: Array(PLOTS.length).fill(null), dirty: new Set(), saveTimer: null, lock: Promise.resolve(), limitCache: new Map(), posSavedAt: new Map(), chats: [], chatSeq: 0, chatAt: new Map(), restoreTimer: null, houseCell: new Map() };
+    g.__village = { ready: null, blocks: [], owners: [], seq: 0, savedSeq: 0, ring: [], players: new Map(), claims: new Map(), plots: Array(PLOTS.length).fill(null), dirty: new Set(), saveTimer: null, lock: Promise.resolve(), limitCache: new Map(), posSavedAt: new Map(), chats: [], chatSeq: 0, chatAt: new Map(), restoreTimer: null, houseCell: new Map(), base: null };
   }
   return g.__village;
 }
@@ -235,6 +236,7 @@ export async function ensureVillage(db: Db) {
       await db.collection('village_edits').createIndex({ at: 1 }, { expireAfterSeconds: 30 * 86400 }).catch(() => {});
       await db.collection('village_edits').createIndex({ member: 1, at: -1 }).catch(() => {});
       await db.collection('village_chat').createIndex({ at: 1 }, { expireAfterSeconds: 7 * 86400 }).catch(() => {});
+      await loadOrBuildBase(db);
       const recent = (await db.collection('village_chat').find({}).sort({ id: -1 }).limit(60).toArray()) as any[];
       st.chats = recent.reverse().map((c) => ({ id: c.id, m: c.m, t: c.t, at: c.at }));
       st.chatSeq = st.chats.length ? st.chats[st.chats.length - 1].id : 0;
@@ -629,4 +631,96 @@ export async function clearBoard(db: Db, member: string) {
   b.strokes = []; b.points = 0; b.ver++;
   await db.collection('village_board').updateOne({ _id: 'school' as any }, { $set: { ver: b.ver, strokes: [], updatedAt: Date.now(), clearedBy: member } }, { upsert: true });
   return { ok: true, ver: b.ver };
+}
+
+// ---------------------------------------------------------------------------
+// 🛠️ 관리자: 기본 지형 복구 — 공용·광장 칸의 "원래 지형"(장식·도로·건물·땅) 기준과 비교해 부서진 칸을 되돌림
+//   기준(village_base)은 처음 한 번: 지금 마을 + 1시간 복구 대기 + v4 이후 관리자가 부순 장식 기록 + 파인 땅은 새 생성값
+// ---------------------------------------------------------------------------
+async function loadOrBuildBase(db: Db) {
+  const st = vs();
+  const docs = (await db.collection('village_base').find({}).toArray()) as any[];
+  if (docs.length >= CN * CN) {
+    const b = Array(CN * CN), o = Array(CN * CN);
+    for (const d of docs) { const c = Number(String(d._id).slice(2)); b[c] = rleDecode(new Uint8Array(d.b.buffer)); o[c] = rleDecode(new Uint8Array(d.o.buffer)); }
+    st.base = { b, o };
+    return;
+  }
+  const b: Uint8Array[] = [], o: Uint8Array[] = [];
+  for (let c = 0; c < CN * CN; c++) { b.push(new Uint8Array(CS * CS * VH)); o.push(new Uint8Array(CS * CS * VH)); }
+  const fb: Uint8Array[] = [], fo: Uint8Array[] = [];
+  for (let c = 0; c < CN * CN; c++) { fb.push(new Uint8Array(CS * CS * VH)); fo.push(new Uint8Array(CS * CS * VH)); }
+  generateWorld((x, y, z, bb, ow) => { if (x < 0 || z < 0 || x >= VW || z >= VW || y < 0 || y >= VH) return; fb[ci(x, z)][li(x, y, z)] = bb; fo[ci(x, z)][li(x, y, z)] = bb ? ow : 0; }, (x, y, z) => (x < 0 || z < 0 || x >= VW || z >= VW || y < 0 || y >= VH ? 0 : fb[ci(x, z)][li(x, y, z)]));
+  const put = (x: number, y: number, z: number, bb: number, decor: boolean) => { const c = ci(x, z), i = li(x, y, z); b[c][i] = bb; o[c][i] = decor ? 1 : 0; };
+  for (let z = 0; z < VW; z++) for (let x = 0; x < VW; x++) {
+    if (areaOf(x, z) >= 0) continue; // 집 터는 멤버 것
+    for (let y = 0; y < VH; y++) {
+      const c = ci(x, z), i = li(x, y, z), cur = st.blocks[c][i], own = st.owners[c][i];
+      if (cur && own === DECOR) put(x, y, z, cur, true);
+      else if (y < GROUND && cur && own === 0) put(x, y, z, cur, false);
+      else if (y < GROUND && !cur && fb[c][i]) put(x, y, z, fb[c][i], fo[c][i] === DECOR);
+    }
+  }
+  let extra = 0;
+  for (const r of (await db.collection('village_restore').find({}).toArray()) as any[]) { if (areaOf(r.x, r.z) < 0) { put(r.x, r.y, r.z, r.b, true); extra++; } }
+  const edits = (await db.collection('village_edits').find({ seq: { $gte: 1806 }, fromOwner: '마을' }).sort({ seq: 1 }).toArray()) as any[];
+  const seen = new Set<string>();
+  for (const e of edits) {
+    const k = `${e.x},${e.y},${e.z}`; if (seen.has(k)) continue; seen.add(k);
+    if (areaOf(e.x, e.z) >= 0 || !e.from || e.from === FENCE) continue;
+    if (st.owners[ci(e.x, e.z)][li(e.x, e.y, e.z)] === DECOR) continue;
+    put(e.x, e.y, e.z, e.from, true); extra++;
+  }
+  await db.collection('village_base').deleteMany({});
+  await db.collection('village_base').insertMany(b.map((bb, c) => ({ _id: `c_${c}` as any, b: new Binary(rleEncode(bb)), o: new Binary(rleEncode(o[c])) })));
+  st.base = { b, o };
+  console.log(`[village] 기본 지형 기준 저장 (부서진 칸 기록 ${extra}개 포함)`);
+}
+
+function baseDiff() {
+  const st = vs(); const out: { x: number; y: number; z: number; b: number; o: number; cur: number }[] = [];
+  if (!st.base) return out;
+  for (let c = 0; c < CN * CN; c++) {
+    const bb = st.base.b[c], oo = st.base.o[c];
+    for (let i = 0; i < bb.length; i++) {
+      if (!bb[i] || st.blocks[c][i] === bb[i]) continue;
+      out.push({ x: c, y: i, z: 0, b: bb[i], o: oo[i] ? DECOR : 0, cur: st.blocks[c][i] });
+    }
+  }
+  return out;
+}
+
+export async function baseStatus(db: Db) {
+  const pending = await db.collection('village_restore').countDocuments();
+  return { damaged: baseDiff().length, pending };
+}
+
+export async function restoreBase(db: Db) {
+  const st = vs();
+  const run = async () => {
+    const now = Date.now(); const applied: VOp[] = [];
+    if (!st.base) return { count: 0 };
+    for (let z = 0; z < VW; z++) for (let x = 0; x < VW; x++) {
+      if (areaOf(x, z) >= 0) continue;
+      const c = ci(x, z);
+      for (let y = 0; y < VH; y++) {
+        const i = li(x, y, z), want = st.base.b[c][i];
+        if (!want) continue;
+        const cur = st.blocks[c][i];
+        if (cur === want) { if (st.base.o[c][i] && st.owners[c][i] !== DECOR) st.owners[c][i] = DECOR; continue; }
+        setBlock(x, y, z, want, st.base.o[c][i] ? DECOR : 0);
+        st.seq++;
+        applied.push({ seq: st.seq, x, y, z, b: want, from: cur, member: '관리자', at: now });
+      }
+    }
+    if (applied.length > 3000) { st.ring = []; st.seq++; } // 너무 많으면 모두 다시 받기
+    else { st.ring.push(...applied); if (st.ring.length > RING_MAX) st.ring.splice(0, st.ring.length - RING_MAX); }
+    await db.collection('village_restore').deleteMany({});
+    await db.collection('village_edits').insertOne({ seq: st.seq, member: '관리자', x: 64, y: GROUND, z: 76, from: 0, to: -1, house: '기본 지형 복구', count: applied.length, at: now, area: 'common', other: false });
+    await saveNow(db);
+    return { count: applied.length };
+  };
+  const p = st.lock.then(run, run);
+  st.lock = p.catch(() => {});
+  return p;
 }

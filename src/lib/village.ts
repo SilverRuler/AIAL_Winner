@@ -578,3 +578,14 @@ export async function removeHouse(db: Db, member: string, admin: boolean, x: num
   st.lock = p.catch(() => {});
   return p;
 }
+
+// ---------------------------------------------------------------------------
+// 🗺️ 전체 맵: 칸마다 가장 위 블록 id·높이 (128×128 바이트 둘, base64)
+// ---------------------------------------------------------------------------
+export function topMap() {
+  const top = Buffer.alloc(VW * VW), h = Buffer.alloc(VW * VW);
+  for (let z = 0; z < VW; z++) for (let x = 0; x < VW; x++) {
+    for (let y = VH - 1; y >= 0; y--) { const b = getBlock(x, y, z); if (b) { top[z * VW + x] = b; h[z * VW + x] = y; break; } }
+  }
+  return { w: VW, top: top.toString('base64'), h: h.toString('base64') };
+}

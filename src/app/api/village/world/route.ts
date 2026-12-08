@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { isMemberName, jsonNoStore } from '@/lib/arcade';
 import { isAdminAuthorized } from '@/lib/gachaServer';
-import { PLAZA, PLOTS, PLOT_SIZE, assignPlot, chunksB64, claimVillage, dailyInfo, ensureVillage, getInv, getPos, vs } from '@/lib/village';
+import { LANDMARKS, PLAZA, PLOTS, PLOT_SIZE, assignPlot, chunksB64, claimVillage, dailyInfo, ensureVillage, getInv, getPos, vs } from '@/lib/village';
 import { plotSign, plotSpawn } from '@/lib/villageLayout';
 
 export const dynamic = 'force-dynamic';
@@ -32,5 +32,6 @@ export async function GET(request: NextRequest) {
     success: true, seq: st.seq, chunks: chunksB64(),
     plots: PLOTS.map(([x0, z0, dir], n) => ({ n: n + 1, x0, z0, x1: x0 + PLOT_SIZE - 1, z1: z0 + PLOT_SIZE - 1, dir, member: st.plots[n], spawn: plotSpawn(n), sign: plotSign(n) })),
     plaza: PLAZA, myPlot: myPlot >= 0 ? myPlot + 1 : null, left, limit, inv, extra, admin, lastPos,
+    landmarks: LANDMARKS.map(({ key, name, icon, spawn, sign }) => ({ key, name, icon, spawn, sign })),
   });
 }

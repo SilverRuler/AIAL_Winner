@@ -106,7 +106,7 @@ export function generateWorld(set: SetFn, get: GetFn) {
     deco(x, 4, z, 27); deco(x, 5, z, 27); deco(x, 6, z, 23);
     mark(x, z, 3);
   };
-  for (const a of [30, 94]) for (let t = 4; t < VW; t += 8) { lamp(a - 1, t); lamp(a + 4, t + 4); lamp(t, a - 1); lamp(t + 4, a + 4); }
+  for (const a of [30, 94]) for (let t = 4; t < VW; t += 12) { lamp(a - 1, t); lamp(a + 4, t + 6); lamp(t, a - 1); lamp(t + 6, a + 4); }
   for (let t = 4; t < 30; t += 8) { lamp(61, t); lamp(66, t + 4); lamp(t, 61); lamp(t + 4, 66); }
   for (let t = 100; t < VW; t += 8) { lamp(61, t); lamp(66, t + 4); lamp(t, 61); lamp(t + 4, 66); }
   // 광장 둘레 가로등 + 꽃밭 + 벤치
@@ -141,6 +141,9 @@ export function generateWorld(set: SetFn, get: GetFn) {
   // 광장 쪽 표시
   for (let z = PLAZA.z0; z <= PLAZA.z1; z++) for (let x = PLAZA.x0; x <= PLAZA.x1; x++) mark(x, z, 1);
 
+  for (const L of LANDMARKS) for (let z = L.z0 - 1; z <= L.z1 + 3; z++) for (let x = L.x0 - 1; x <= L.x1 + 1; x++) mark(x, z, 3);
+  buildLandmarks(set);
+
   // 🌳 나무: 빈 잔디에 띄엄띄엄 (참나무 / 벚나무 / 전나무)
   const tree = (x: number, z: number, kind: number) => {
     const h = 3 + Math.floor(R() * 2);
@@ -164,14 +167,14 @@ export function generateWorld(set: SetFn, get: GetFn) {
   };
   for (let z = 2; z < VW - 2; z += 5) for (let x = 2; x < VW - 2; x += 5) {
     const jx = x + Math.floor(R() * 3), jz = z + Math.floor(R() * 3);
-    if (R() < 0.15) continue;
+    if (R() < 0.4) continue;
     if (!free(jx, jz, 2)) continue;
     const k = R();
     tree(jx, jz, k < 0.45 ? 0 : k < 0.8 ? 1 : 2);
     for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (U(jx + dx, jz + dz) === 0) mark(jx + dx, jz + dz, 3);
   }
   // 집 터 사이 공터 꽃밭 몇 군데
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 28; i++) {
     const x = 2 + Math.floor(R() * (VW - 4)), z = 2 + Math.floor(R() * (VW - 4));
     if (U(x, z) === 0) { set(x, 3, z, 33, DECOR); mark(x, z, 3); }
   }
@@ -331,4 +334,95 @@ export function houseCells(n: number, key: string): { x: number; y: number; z: n
     out.push({ x, y: GROUND + y, z, b });
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// 🏫🏪🎱 공용 건물 (12-08) — 가운데 공원, 광장(남쪽 +z)을 바라봄. 주인 = DECOR (부서지면 1시간 뒤 복구)
+// ---------------------------------------------------------------------------
+export const LANDMARKS = [
+  { key: 'school', name: '학교', icon: '🏫', x0: 35, x1: 52, z0: 37, z1: 58, spawn: { x: 43.5, z: 62, yaw: 180 }, sign: { x: 39, z: 60, yaw: 0 } },
+  { key: 'store', name: '편의점', icon: '🏪', x0: 75, x1: 83, z0: 48, z1: 58, spawn: { x: 79.5, z: 62, yaw: 180 }, sign: { x: 76, z: 60, yaw: 0 } },
+  { key: 'billiard', name: '당구장', icon: '🎱', x0: 85, x1: 93, z0: 44, z1: 58, spawn: { x: 89.5, z: 62, yaw: 180 }, sign: { x: 86, z: 60, yaw: 0 } },
+];
+
+/** 건물 칸 목록 (월드 좌표, b=0 은 비움) */
+export function landmarkCells(): { x: number; y: number; z: number; b: number }[] {
+  const out = new Map<string, { x: number; y: number; z: number; b: number }>();
+  const mk = (x0: number, zf: number) => (u: number, v: number, y: number, b: number) => { const x = x0 + u, z = zf - v, yy = GROUND + y; out.set(`${x},${yy},${z}`, { x, y: yy, z, b }); };
+  const box = (P: ReturnType<typeof mk>, u0: number, u1: number, v0: number, v1: number, y0: number, y1: number, b: number) => { for (let y = y0; y <= y1; y++) for (let v = v0; v <= v1; v++) for (let u = u0; u <= u1; u++) P(u, v, y, b); };
+  const ring = (P: ReturnType<typeof mk>, u0: number, u1: number, v0: number, v1: number, y: number, b: number) => { for (let u = u0; u <= u1; u++) { P(u, v0, y, b); P(u, v1, y, b); } for (let v = v0; v <= v1; v++) { P(u0, v, y, b); P(u1, v, y, b); } };
+
+  // 🏫 학교 — 18 × 22, 2층 벽돌 + 시계탑 + 운동장 국기
+  {
+    const P = mk(35, 58), U = 17, D = 21;
+    box(P, 0, U, -3, -1, -1, -1, 4);                       // 앞마당 조약돌
+    box(P, 1, U - 1, 1, D - 1, -1, -1, 7);                  // 1층 바닥
+    box(P, 0, U, 0, D, 0, 9, 0);                            // 비우기
+    for (let y = 0; y <= 8; y++) ring(P, 0, U, 0, D, y, y === 0 ? 3 : y === 4 ? 22 : 8);
+    box(P, 1, U - 1, 1, D - 1, 4, 4, 7);                    // 2층 바닥
+    box(P, 0, U, 0, D, 9, 9, 3); ring(P, 0, U, 0, D, 9, 22); // 지붕
+    for (const y of [1, 2, 6, 7]) {
+      for (let u = 2; u <= U - 2; u += 3) { if (u >= 7 && u <= 10) continue; P(u, 0, y, 9); P(u, D, y, 9); }
+      for (let v = 3; v <= D - 2; v += 3) { P(0, v, y, 9); P(U, v, y, 9); }
+    }
+    for (const u of [8, 9]) for (let y = 0; y <= 2; y++) P(u, 0, y, 0);   // 정문
+    for (const u of [7, 10]) for (let y = 0; y <= 2; y++) P(u, -2, y, 32); // 현관 기둥
+    box(P, 7, 10, -2, -1, 3, 3, 22);
+    // 계단 + 2층 구멍
+    [[U - 1, 2, 0], [U - 1, 3, 1], [U - 1, 4, 2], [U - 1, 5, 3]].forEach(([u, v, y]) => P(u, v, y, 7));
+    for (const v of [4, 5, 6]) P(U - 1, v, 4, 0);
+    // 교실: 책상 줄 + 칠판, 2층 도서실
+    for (let v = 7; v <= 16; v += 3) for (let u = 3; u <= 13; u += 2) P(u, v, 0, 7);
+    box(P, 5, 12, D - 1, D - 1, 1, 2, 18);
+    for (let u = 2; u <= U - 3; u++) { P(u, D - 1, 5, 24); P(u, D - 1, 6, 24); }
+    for (let v = 8; v <= 16; v += 4) { P(5, v, 5, 24); P(12, v, 5, 24); }
+    for (const [u, v, y] of [[3, 3, 3], [14, 3, 3], [3, 18, 3], [14, 18, 3], [4, 10, 8], [13, 10, 8]]) P(u, v, y, 23);
+    // 시계탑
+    for (let y = 10; y <= 15; y++) ring(P, 7, 10, 0, 3, y, 8);
+    box(P, 8, 9, 0, 0, 12, 13, 19); P(8, 0, 13, 18); P(9, 0, 12, 18);
+    box(P, 7, 10, 0, 3, 16, 16, 28); box(P, 8, 9, 1, 2, 17, 17, 28); P(8, 1, 18, 19);
+    // 국기
+    for (let y = 0; y <= 7; y++) P(2, -3, y, 6);
+    box(P, 3, 4, -3, -3, 6, 6, 11); P(3, -3, 7, 12); P(4, -3, 7, 11);
+  }
+  // 🏪 편의점 — 9 × 11, 통유리 앞면 + 초록·주황 띠
+  {
+    const P = mk(75, 58), U = 8, D = 10;
+    box(P, 0, U, 0, D, -1, -1, 22);
+    box(P, 0, U, 0, D, 0, 5, 0);
+    for (let y = 0; y <= 3; y++) ring(P, 0, U, 0, D, y, 11);
+    for (let u = 1; u <= U - 1; u++) for (let y = 0; y <= 2; y++) P(u, 0, y, 29);
+    P(4, 0, 0, 0); P(4, 0, 1, 0);
+    for (let u = 0; u <= U; u++) { P(u, 0, 3, 15); P(u, 0, 4, 13); }
+    box(P, 0, U, 0, D, 4, 4, 11); for (let u = 0; u <= U; u++) P(u, 0, 4, 13);
+    for (let v = 4; v <= 8; v++) for (const u of [2, 6]) { P(u, v, 0, 24); P(u, v, 1, 24); }
+    box(P, 1, 3, 2, 2, 0, 0, 22); P(2, 2, 1, 18);
+    for (const [u, v] of [[1, 1], [7, 1], [1, 9], [7, 9], [4, 6]]) P(u, v, 3, 23);
+    P(-1, -1, 0, 23); P(U + 1, -1, 0, 23); P(U, -1, 0, 16); P(U, -1, 1, 16);
+  }
+  // 🎱 당구장 — 9 × 15, 짙은 나무 + 보라 간판, 당구대 2개
+  {
+    const P = mk(85, 58), U = 8, D = 14;
+    box(P, 0, U, 0, D, -1, -1, 27);
+    box(P, 0, U, 0, D, 0, 6, 0);
+    for (let y = 0; y <= 4; y++) { ring(P, 0, U, 0, D, y, 27); for (const [u, v] of [[0, 0], [U, 0], [0, D], [U, D]]) P(u, v, y, 6); }
+    box(P, 0, U, 0, D, 5, 5, 18);
+    for (let u = 0; u <= U; u++) { P(u, 0, 4, 17); P(u, 0, 5, 17); }
+    for (const u of [2, 6]) P(u, 0, 4, 23);
+    for (const u of [1, 2, 6, 7]) for (const y of [1, 2]) P(u, 0, y, 9);
+    P(4, 0, 0, 0); P(4, 0, 1, 0);
+    for (const v0 of [3, 9]) {
+      box(P, 2, 6, v0, v0 + 4, 0, 0, 27);
+      ring(P, 2, 6, v0, v0 + 4, 1, 7);
+      box(P, 3, 5, v0 + 1, v0 + 3, 1, 1, 15);
+      P(4, v0 + 1, 1, 11); P(3, v0 + 3, 1, 12);
+      P(4, v0 + 2, 3, 23);
+    }
+    for (let v = 3; v <= 11; v += 4) { P(U - 1, v, 1, 6); P(U - 1, v, 2, 6); }
+    P(-1, -1, 0, 23); P(U + 1, -1, 0, 23);
+  }
+  return [...out.values()];
+}
+export function buildLandmarks(set: (x: number, y: number, z: number, b: number, owner: number) => void) {
+  for (const c of landmarkCells()) set(c.x, c.y, c.z, c.b, DECOR);
 }

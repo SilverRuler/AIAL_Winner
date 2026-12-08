@@ -52,6 +52,17 @@ interface Stats {
   predictBets: number;
   miniKinds: number;
   dartsBest: number;
+  // 12-08 새 미니게임 업적용
+  poolBest: number;
+  bjNaturals: number;
+  bjWins: number;
+  matgoWins: number;
+  matgo3go: number;
+  alkWins: number;
+  alkSolid: number;
+  seotda38: number;
+  seotdaWins: number;
+  newMiniKinds: number;
   season2Prizes: number; // 12-06 시즌2(2026-12-03~) 뽑기 획득 수 (크레인·밀판·캡슐토이·메달 푸셔·도어락 — 777 잭팟·운영자 지급 제외)
 }
 
@@ -103,6 +114,17 @@ export const ACHIEVEMENTS: { id: string; label: string; desc: string; goal: (s: 
   { id: 'predict_fan', label: '예측왕 지망생', desc: '식사배틀 우승 예측 10번 참여', goal: (s) => [s.predictBets, 10] },
   { id: 'all_rounder', label: '올라운더', desc: '미니게임 7종(777·짱켄맨·파친코·룰렛·홀덤·다트·메달) 모두 해보기', goal: (s) => [s.miniKinds, 7] },
   { id: 'darts_master', label: '다트 마스터', desc: '다트 한 판 110점 이상', goal: (s) => [Math.min(s.dartsBest, 110), 110] },
+  // 12-08 새 미니게임 (당구·블랙잭·맞고·알까기·섯다)
+  { id: 'pool_shark', label: '포켓볼 샤크', desc: '당구(포켓볼) 한 판에 공 9개 이상 넣기', goal: (s) => [Math.min(s.poolBest, 9), 9] },
+  { id: 'bj_natural', label: '블랙잭!', desc: '블랙잭에서 처음 두 장으로 21 (블랙잭) 3번', goal: (s) => [s.bjNaturals, 3] },
+  { id: 'bj_hunter', label: '딜러 사냥꾼', desc: '블랙잭 누적 10승', goal: (s) => [s.bjWins, 10] },
+  { id: 'matgo_3go', label: '쓰리고', desc: '맞고에서 3고 이상 부르고 승리', goal: (s) => [s.matgo3go, 1] },
+  { id: 'matgo_tazza', label: '타짜', desc: '맞고 누적 10승', goal: (s) => [s.matgoWins, 10] },
+  { id: 'alk_solid', label: '철벽 알까기', desc: '알까기에서 내 말 6개 이상 남기고 승리', goal: (s) => [s.alkSolid, 1] },
+  { id: 'alk_master', label: '알까기 명인', desc: '알까기 누적 5승', goal: (s) => [s.alkWins, 5] },
+  { id: 'seotda_38', label: '38광땡', desc: '섯다에서 38광땡 잡기', goal: (s) => [s.seotda38, 1] },
+  { id: 'seotda_10', label: '섯다 고수', desc: '섯다 누적 10승 (컴퓨터 다이 포함)', goal: (s) => [s.seotdaWins, 10] },
+  { id: 'new_rounder', label: '신작 탐험가', desc: '새 미니게임 5종(당구·블랙잭·맞고·알까기·섯다) 모두 해보기', goal: (s) => [s.newMiniKinds, 5] },
   { id: 'bigdoll_both', label: '대형 컬렉터', desc: '도어락 인형 2종 및 대형(크레인) 2종 모두 획득', goal: (s) => [(s.byKey.bigdoll ? 1 : 0) + (s.byKey.bigreze ? 1 : 0) + (s.byKey.m17 ? 1 : 0) + (s.byKey.m18 ? 1 : 0), 4] }, // 12-07: 크레인 2종 추가
 ];
 
@@ -127,7 +149,7 @@ const MEAL_TITLE_FROM = '2026-12-04'; // 12-06: 식사 칭호 4종 집계 시작
 
 async function computeStats(db: Db, member: string) {
   // 12-07: 추가 업적용 게임 로그 (3일 지난 건 보관함에 있으니 둘 다)
-  const LOG_TYPES = ['hoops', 'hockey', 'treasure', 'bigdoll', 'bigreze', 'roulette', 'darts', 'holdem', 'slot', 'janken', 'pachinko', 'medal'];
+  const LOG_TYPES = ['hoops', 'hockey', 'treasure', 'bigdoll', 'bigreze', 'roulette', 'darts', 'holdem', 'slot', 'janken', 'pachinko', 'medal', 'pool', 'blackjack', 'matgo', 'alkkagi', 'seotda'];
   const logQ = { member, type: { $in: LOG_TYPES } };
   const logProj = { projection: { _id: 0, type: 1, meta: 1 } };
   const [gameLogs, archLogs, ticketDoc, betCount, ledgerPeak] = await Promise.all([
@@ -232,7 +254,25 @@ async function computeStats(db: Db, member: string) {
     prev = t;
     attendStreak = Math.max(attendStreak, run);
   }
+  // 12-08 당구·블랙잭·맞고·알까기·섯다
+  const bj = metaOf('blackjack');
+  const mg = metaOf('matgo');
+  const alk = metaOf('alkkagi');
+  const sd = metaOf('seotda');
+  const newGames = {
+    poolBest: Math.max(0, ...metaOf('pool').map((m) => Number(m.pocketed) || 0)),
+    bjNaturals: bj.filter((m) => m.result === 'blackjack').length,
+    bjWins: bj.filter((m) => ['win', 'blackjack', 'dealer_bust'].includes(m.result)).length,
+    matgoWins: mg.filter((m) => m.winner === 0).length,
+    matgo3go: mg.filter((m) => m.winner === 0 && (m.mult || []).some((x: string) => /^\d+고$/.test(x) && parseInt(x) >= 3)).length,
+    alkWins: alk.filter((m) => m.result === 'win').length,
+    alkSolid: alk.filter((m) => m.result === 'win' && Number(m.myLeft) >= 6).length,
+    seotda38: sd.filter((m) => m.myHand === '38광땡').length,
+    seotdaWins: sd.filter((m) => m.result === 'win' || m.result === 'cpu_die').length,
+    newMiniKinds: ['pool', 'blackjack', 'matgo', 'alkkagi', 'seotda'].filter((t) => logs.some((l) => l.type === t)).length,
+  };
   const stats: Stats = {
+    ...newGames,
     season2Prizes: wins.filter((w: any) => !w.adminGrant && Number(w.createdAt) >= SEASON2_FROM && (() => { const k = winKey(w); return !!k && k !== 'slot777'; })()).length,
     mealWins: myMeals.filter((m: any) => m.isWinner).length,
     ...(() => {

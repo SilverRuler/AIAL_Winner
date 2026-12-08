@@ -26,6 +26,8 @@ const GAME_QUOTAS: Record<string, { type: string; label: string; limit: number }
   pool: [{ type: "pool_plays", label: "판수", limit: 5 }],
   blackjack: [{ type: "blackjack_hands", label: "판수", limit: 15 }],
   matgo: [{ type: "matgo_plays", label: "판수", limit: 5 }],
+  alkkagi: [{ type: "alkkagi_plays", label: "판수", limit: 5 }],
+  seotda: [{ type: "seotda_plays", label: "판수", limit: 15 }],
   medal: [
     { type: "medal_buy", label: "메달 구매(가챠권)", limit: 3 },
     { type: "medal_prize", label: "상품 당첨", limit: 8 },

@@ -35,6 +35,8 @@ const SOURCES: [string, string][] = [
   ['arcade/pool', '🎱 당구'],
   ['arcade/blackjack', '🃏 블랙잭'],
   ['arcade/matgo', '🎴 맞고'],
+  ['arcade/alkkagi', '⚫ 알까기'],
+  ['arcade/seotda', '🎴 섯다'],
   ['arcade/treasure', '🎁 보물상자'],
   ['arcade/quiz', '⭕ OX 퀴즈'],
   ['arcade/look', '👗 치장실'],

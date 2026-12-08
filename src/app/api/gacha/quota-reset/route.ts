@@ -23,6 +23,7 @@ const GAME_QUOTAS: Record<string, { type: string; label: string; limit: number }
   darts: [{ type: "darts_plays", label: "판수", limit: 5 }],
   hockey: [{ type: "hockey_ai", label: "AI 대전", limit: 5 }],
   hoops: [{ type: "hoops_plays", label: "판수", limit: 5 }],
+  pool: [{ type: "pool_plays", label: "판수", limit: 5 }],
   medal: [
     { type: "medal_buy", label: "메달 구매(가챠권)", limit: 3 },
     { type: "medal_prize", label: "상품 당첨", limit: 8 },

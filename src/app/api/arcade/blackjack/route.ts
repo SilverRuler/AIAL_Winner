@@ -43,14 +43,14 @@ function view(h: Hand) {
   return {
     id: h.id,
     player: h.player,
-    dealer: h.done ? h.dealer : [h.dealer[0], null],
+    dealer: h.done ? h.dealer : h.dealer.length === 1 ? [h.dealer[0]] : [h.dealer[0], null],
     playerTotal: total(h.player).t,
     dealerTotal: h.done ? total(h.dealer).t : total([h.dealer[0]]).t,
     bet: h.bet,
     done: h.done,
     result: h.result,
     payout: h.payout,
-    canDouble: !h.done && h.player.length === 2,
+    canDouble: !h.done && h.player.length <= 2,
   };
 }
 
@@ -107,15 +107,10 @@ export async function POST(request: NextRequest) {
     }
     const dk = deck();
     const h: Hand = { id: `bj_${now}_${Math.random().toString(36).slice(2, 7)}`, member: me, start: now, deck: dk, player: [], dealer: [], bet: 1, done: false, result: '', payout: 0, doubled: false };
-    h.player.push(dk.pop()!);
-    h.dealer.push(dk.pop()!);
+    // 한 장씩 받아서 플레이: 시작 시 각 1장씩만 오픈
     h.player.push(dk.pop()!);
     h.dealer.push(dk.pop()!);
     hands().set(me, h);
-    const pn = natural(h.player), dn = natural(h.dealer);
-    if (pn && dn) await finish(db, h, 'push', 1);
-    else if (pn) await finish(db, h, 'blackjack', 3);
-    else if (dn) await finish(db, h, 'dealer_bj', 0);
     return jsonNoStore({ success: true, used: q.usedAfter, limit: DAILY, hand: view(h), ticketsByMember: await getAllMemberTicketBalances(db) });
   }
 
@@ -125,11 +120,15 @@ export async function POST(request: NextRequest) {
     h.player.push(h.deck.pop()!);
     const t = total(h.player).t;
     if (t > 21) await finish(db, h, 'bust', 0);
-    else if (t === 21) await dealerPlay(db, h);
+    else if (natural(h.player)) {
+      if (h.dealer.length < 2) h.dealer.push(h.deck.pop()!);
+      if (natural(h.dealer)) await finish(db, h, 'push', h.bet);
+      else await finish(db, h, 'blackjack', h.bet * 3);
+    } else if (t === 21) await dealerPlay(db, h);
   } else if (body?.action === 'stand') {
     await dealerPlay(db, h);
   } else if (body?.action === 'double') {
-    if (h.player.length !== 2) return jsonNoStore({ success: false, message: '더블다운은 처음 2장일 때만 돼요.', hand: view(h) }, 400);
+    if (h.player.length > 2) return jsonNoStore({ success: false, message: '더블다운은 처음 2장 이내일 때만 돼요.', hand: view(h) }, 400);
     if ((await spendTickets(db, me, 1)) === null) return jsonNoStore({ success: false, message: '더블다운할 가챠권이 부족해요.', hand: view(h) }, 400);
     h.bet = 2;
     h.doubled = true;

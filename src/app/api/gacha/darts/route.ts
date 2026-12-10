@@ -39,10 +39,11 @@ const TIERS: [number, number][] = [
 ];
 /** 판 움직임 — 웹(DartsStage.tsx)과 같은 식 */
 type Spin = { th0: number; w: number; ph: number };
-// 12-07: 판은 제자리에 고정(떠다니지 않음), 판의 내용만 시계방향으로 회전 (속도 50% ↓: 초당 22.5~37.5°)
+// 12-10: 판 자체도 시계방향으로 소폭 꿀렁꿀렁 회전 (회전 속도 22.5~37.5°/s 유지)
 function boardAt(sp: Spin, t: number) {
-  const cx = 0;
-  const cy = 0;
+  const a = (2 * Math.PI * t) / 3600 + sp.ph;
+  const cx = 0.085 * Math.sin(a) + 0.02 * Math.sin(a * 2.3);
+  const cy = 0.085 * Math.cos(a) + 0.018 * Math.cos(a * 1.7);
   const th = ((sp.th0 + (sp.w * t) / 1000) * Math.PI) / 180;
   return { cx, cy, th };
 }
@@ -112,7 +113,7 @@ export async function POST(request: NextRequest) {
         return jsonNoStore({ success: false, message: `${member}님의 가챠권이 부족해요.` }, 400);
       }
       const id = `dart_${now}_${randomBytes(3).toString('hex')}`;
-      const spin: Spin = { th0: rnd(0, 360), w: rnd(22.5, 37.5), ph: 0 }; // 12-07: 항상 시계방향(+), 속도 절반
+      const spin: Spin = { th0: rnd(0, 360), w: rnd(22.5, 37.5), ph: rnd(0, Math.PI * 2) }; // 12-10: 시계방향 회전 + 소폭 꿀렁 공전
       const t0 = Date.now();
       rounds.set(id, { id, member, throws: [], createdAt: now, expiresAt: now + 30 * 60 * 1000, t0, spin });
       return jsonNoStore({ success: true, roundId: id, t0, spin, now: Date.now(), throws: [], dailyQuota: { used: quota.usedAfter, limit: DARTS_DAILY_LIMIT }, ticketsByMember: await getAllMemberTicketBalances(db) });

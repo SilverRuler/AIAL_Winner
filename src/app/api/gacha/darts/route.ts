@@ -39,9 +39,9 @@ const TIERS: [number, number][] = [
 ];
 /** 판 움직임 — 웹(DartsStage.tsx)과 같은 식 */
 type Spin = { th0: number; w: number; ph: number };
-// 12-10: 판 자체도 시계방향으로 소폭 꿀렁꿀렁 회전 (주기 6800ms 고정, 회전 속도 22.5~37.5°/s 유지)
+// 12-10: 판 자체도 시계방향으로 소폭 꿀렁꿀렁 회전 (주기 10000ms 고정, 회전 속도 22.5~37.5°/s 유지)
 function boardAt(sp: Spin, t: number) {
-  const a = (2 * Math.PI * t) / 6800 + sp.ph;
+  const a = (2 * Math.PI * t) / 10000 + sp.ph;
   const cx = 0.085 * Math.sin(a) + 0.02 * Math.sin(a * 2.3);
   const cy = 0.085 * Math.cos(a) + 0.018 * Math.cos(a * 1.7);
   const th = ((sp.th0 + (sp.w * t) / 1000) * Math.PI) / 180;

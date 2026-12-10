@@ -24,6 +24,8 @@ interface BestWinnerModalProps {
   isOpen: boolean;
   onClose: () => void;
   bestWinner: BestWinnerInfo | null;
+  season?: number;
+  prevSeasonBestWinner?: BestWinnerInfo | null;
   onImageClick?: (url: string, title: string) => void;
   onMealClick?: (meal: MealEntry) => void;
 }
@@ -31,11 +33,16 @@ interface BestWinnerModalProps {
 export const BestWinnerModal: React.FC<BestWinnerModalProps> = ({
   isOpen,
   onClose,
-  bestWinner,
+  bestWinner: curBestWinner,
+  season,
+  prevSeasonBestWinner,
   onImageClick,
   onMealClick,
 }) => {
+  const [seasonTab, setSeasonTab] = useState<'cur' | 'prev'>('cur');
   const [activeTab, setActiveTab] = useState<'winning' | 'all'>('winning');
+  const hasSeasons = !!season && season > 1;
+  const bestWinner = hasSeasons && seasonTab === 'prev' ? (prevSeasonBestWinner ?? null) : curBestWinner;
 
   // 모달 오픈 시 축하 콘페티 효과
   useEffect(() => {
@@ -63,9 +70,10 @@ export const BestWinnerModal: React.FC<BestWinnerModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  // 모달이 열릴 때 기본 탭은 항상 'winning'으로 리셋
+  // 모달이 열릴 때 기본 탭으로 리셋
   useEffect(() => {
     if (isOpen) {
+      setSeasonTab('cur');
       setActiveTab('winning');
     }
   }, [isOpen]);
@@ -118,6 +126,28 @@ export const BestWinnerModal: React.FC<BestWinnerModalProps> = ({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {/* 시즌 탭 */}
+        {hasSeasons && (
+          <div className="px-4 sm:px-6 pt-3 flex gap-2 shrink-0">
+            {[
+              { k: 'cur' as const, t: `🏆 시즌${season} (진행 중)` },
+              { k: 'prev' as const, t: `📜 시즌${season! - 1} 기록` },
+            ].map((b) => (
+              <button
+                key={b.k}
+                type="button"
+                onClick={() => {
+                  setSeasonTab(b.k);
+                  setActiveTab('winning');
+                }}
+                className={`flex-1 py-2 rounded-xl text-xs font-black border transition-colors cursor-pointer ${seasonTab === b.k ? 'bg-amber-500/20 border-amber-400/60 text-amber-200' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}`}
+              >
+                {b.t}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* 모달 본문 */}
         <div className="p-4 sm:p-6 overflow-y-auto space-y-4">

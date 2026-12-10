@@ -23,6 +23,8 @@ interface BestScoreModalProps {
   isOpen: boolean;
   onClose: () => void;
   bestScore: BestScoreInfo | null;
+  season?: number;
+  prevSeasonBestScore?: BestScoreInfo | null;
   onImageClick?: (url: string, title: string) => void;
   onMealClick?: (meal: MealEntry) => void;
 }
@@ -30,11 +32,16 @@ interface BestScoreModalProps {
 export const BestScoreModal: React.FC<BestScoreModalProps> = ({
   isOpen,
   onClose,
-  bestScore,
+  bestScore: curBestScore,
+  season,
+  prevSeasonBestScore,
   onImageClick,
   onMealClick,
 }) => {
+  const [seasonTab, setSeasonTab] = useState<'cur' | 'prev'>('cur');
   const [selectedRankTab, setSelectedRankTab] = useState<'all' | number>('all');
+  const hasSeasons = !!season && season > 1;
+  const bestScore = hasSeasons && seasonTab === 'prev' ? (prevSeasonBestScore ?? null) : curBestScore;
 
   // 모달 오픈 시 화려한 불꽃/축하 콘페티 효과
   useEffect(() => {
@@ -65,6 +72,7 @@ export const BestScoreModal: React.FC<BestScoreModalProps> = ({
   // 모달 열릴 때 탭 리셋
   useEffect(() => {
     if (isOpen) {
+      setSeasonTab('cur');
       setSelectedRankTab('all');
     }
   }, [isOpen]);
@@ -151,6 +159,28 @@ export const BestScoreModal: React.FC<BestScoreModalProps> = ({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {/* 시즌 탭 */}
+        {hasSeasons && (
+          <div className="px-4 sm:px-6 pt-3 flex gap-2 shrink-0">
+            {[
+              { k: 'cur' as const, t: `🏆 시즌${season} (진행 중)` },
+              { k: 'prev' as const, t: `📜 시즌${season! - 1} 기록` },
+            ].map((b) => (
+              <button
+                key={b.k}
+                type="button"
+                onClick={() => {
+                  setSeasonTab(b.k);
+                  setSelectedRankTab('all');
+                }}
+                className={`flex-1 py-2 rounded-xl text-xs font-black border transition-colors cursor-pointer ${seasonTab === b.k ? 'bg-rose-500/20 border-rose-400/60 text-rose-200' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}`}
+              >
+                {b.t}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* 모달 본문 */}
         <div className="p-4 sm:p-6 overflow-y-auto space-y-4">

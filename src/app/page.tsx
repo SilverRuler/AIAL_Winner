@@ -697,11 +697,9 @@ export default function Home() {
   }, [season2Meals]);
 
   // BEST WINNER 계산 (시즌2 기준):
-  // 1. WIN을 가장 많이 획득한 멤버 선정
-  // 2. 동률(2명 이상 동일 WIN 개수)일 경우 가장 마지막에 WIN을 받은 멤버 우선
-  // 3. 해당 멤버의 음식들(우승작 및 전체 등록작) 제공
-  const bestWinnerData = useMemo<BestWinnerInfo | null>(() => {
-    const winnerMeals = season2Meals.filter((m) => m.isWinner);
+  // BEST WINNER 계산 헬퍼
+  const computeBestWinner = (sourceMeals: MealEntry[]): BestWinnerInfo | null => {
+    const winnerMeals = sourceMeals.filter((m) => m.isWinner);
     if (winnerMeals.length === 0) return null;
 
     const memberMap: Record<
@@ -715,7 +713,7 @@ export default function Home() {
       }
     > = {};
 
-    for (const m of season2Meals) {
+    for (const m of sourceMeals) {
       if (!memberMap[m.member]) {
         memberMap[m.member] = {
           member: m.member,
@@ -739,7 +737,6 @@ export default function Home() {
     const candidates = Object.values(memberMap).filter((c) => c.winningMeals.length > 0);
     if (candidates.length === 0) return null;
 
-    // 1순위: WIN 개수 내림차순, 2순위: 가장 마지막에 WIN을 받은 시각 내림차순
     candidates.sort((a, b) => {
       const winDiff = b.winningMeals.length - a.winningMeals.length;
       if (winDiff !== 0) return winDiff;
@@ -773,30 +770,37 @@ export default function Home() {
       winningMeals: sortMealsDesc(top.winningMeals),
       allMeals: sortMealsDesc(top.allMeals),
     };
-  }, [meals]);
+  };
 
-  // BEST SCORE 계산:
-  // 역대 출품작 중 최고 득점작 1등부터 3등까지 산출 (동등 점수면 공동 1위, 공동 2위 등 동일 순위 처리)
-  const bestScoreData = useMemo<BestScoreInfo | null>(() => {
-    const scoredMeals = meals.filter(
+  const bestWinnerData = useMemo<BestWinnerInfo | null>(
+    () => computeBestWinner(season2Meals),
+    [season2Meals]
+  );
+
+  const prevBestWinnerData = useMemo<BestWinnerInfo | null>(
+    () => computeBestWinner(season1Meals),
+    [season1Meals]
+  );
+
+  // BEST SCORE 계산 헬퍼
+  const computeBestScore = (sourceMeals: MealEntry[]): BestScoreInfo | null => {
+    const scoredMeals = sourceMeals.filter(
       (m): m is MealEntry & { score: number } =>
         typeof m.score === 'number' && !isNaN(m.score) && m.score > 0
     );
 
     if (scoredMeals.length === 0) return null;
 
-    // 고유 점수 내림차순 정렬 (동점자 동일 순위 처리를 위한 Dense ranking 기준)
     const uniqueScores = Array.from(new Set(scoredMeals.map((m) => m.score))).sort(
       (a, b) => b - a
     );
 
-    // 최고 득점 1등부터 3등까지의 점수 추출
     const top3Scores = uniqueScores.slice(0, 3);
     const tiers: BestScoreInfo['tiers'] = [];
     const allRankedMeals: BestScoreInfo['allRankedMeals'] = [];
 
     top3Scores.forEach((score, index) => {
-      const rank = index + 1; // 1, 2, 3
+      const rank = index + 1;
       const mealsForScore = scoredMeals
         .filter((m) => m.score === score)
         .sort((a, b) => getMealTimestamp(b) - getMealTimestamp(a));
@@ -829,7 +833,17 @@ export default function Home() {
       topScore: tiers[0]?.score || 0,
       totalRankedMeals: allRankedMeals.length,
     };
-  }, [meals]);
+  };
+
+  const bestScoreData = useMemo<BestScoreInfo | null>(
+    () => computeBestScore(season2Meals),
+    [season2Meals]
+  );
+
+  const prevBestScoreData = useMemo<BestScoreInfo | null>(
+    () => computeBestScore(season1Meals),
+    [season1Meals]
+  );
 
   // AI 맛 평가 심사 진행 (관리자만 실행 가능)
   const handleRunEvaluation = async () => {
@@ -1927,6 +1941,8 @@ export default function Home() {
         isOpen={isBestWinnerOpen}
         onClose={() => setIsBestWinnerOpen(false)}
         bestWinner={bestWinnerData}
+        season={2}
+        prevSeasonBestWinner={prevBestWinnerData}
         onImageClick={(url, title) => setViewerImage({ url, title })}
         onMealClick={(meal) => {
           setIsBestWinnerOpen(false);
@@ -1938,6 +1954,8 @@ export default function Home() {
         isOpen={isBestScoreOpen}
         onClose={() => setIsBestScoreOpen(false)}
         bestScore={bestScoreData}
+        season={2}
+        prevSeasonBestScore={prevBestScoreData}
         onImageClick={(url, title) => setViewerImage({ url, title })}
         onMealClick={(meal) => {
           setIsBestScoreOpen(false);

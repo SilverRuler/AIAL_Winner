@@ -62,6 +62,8 @@ export const NewMealModal: React.FC<NewMealModalProps> = ({
   const [menuName, setMenuName] = useState<string>('');
   const [comment, setComment] = useState<string>('');
   const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [extraImagePreview, setExtraImagePreview] = useState<string | null>(null);
+  const uploadSlotRef = useRef<0 | 1>(0);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [exifInfo, setExifInfo] = useState<{
     photoDate: string;
@@ -156,6 +158,8 @@ export const NewMealModal: React.FC<NewMealModalProps> = ({
       setMenuName('');
       setComment('');
       setImagePreview(null);
+      setExtraImagePreview(null);
+      uploadSlotRef.current = 0;
       setSelectedFile(null);
       setExifInfo(null);
       setExifRejectInfo(null);
@@ -266,11 +270,17 @@ export const NewMealModal: React.FC<NewMealModalProps> = ({
         }
       }
 
-      setSelectedFile(file);
+      if (uploadSlotRef.current === 0) {
+        setSelectedFile(file);
+      }
 
       const dataUrl = await compressImageToDataUrl(file);
       if (dataUrl) {
-        setImagePreview(dataUrl);
+        if (uploadSlotRef.current === 1) {
+          setExtraImagePreview(dataUrl);
+        } else {
+          setImagePreview(dataUrl);
+        }
       } else {
         setErrorMsg('이미지를 불러오지 못했습니다. 다른 사진으로 다시 시도해주세요.');
       }
@@ -331,13 +341,21 @@ export const NewMealModal: React.FC<NewMealModalProps> = ({
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>, isDirectCamera = false) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      handleProcessImage(file, undefined, isDirectCamera);
-    }
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>, isDirectCamera = false) => {
+    const files = Array.from(e.target.files || []).slice(0, 2);
     // 동일 파일 재선택 가능하도록 리셋
     e.target.value = '';
+    if (files.length === 0) return;
+
+    if (files.length >= 2 && uploadSlotRef.current === 0) {
+      uploadSlotRef.current = 0;
+      await handleProcessImage(files[0], undefined, isDirectCamera);
+      uploadSlotRef.current = 1;
+      await handleProcessImage(files[1], undefined, isDirectCamera);
+      uploadSlotRef.current = 0;
+    } else {
+      await handleProcessImage(files[0], undefined, isDirectCamera);
+    }
   };
 
   const handleSelectMember = (memberName: string) => {
@@ -480,6 +498,9 @@ export const NewMealModal: React.FC<NewMealModalProps> = ({
         ? `${exifInfo.photoDate} ${exifInfo.photoTime}`
         : `${date} ${time || getKSTNow().time}`;
 
+      const uploadedList = [imagePreview, extraImagePreview].filter(
+        (u): u is string => typeof u === 'string' && !!u
+      );
       const payload = {
         date,
         time,
@@ -487,7 +508,8 @@ export const NewMealModal: React.FC<NewMealModalProps> = ({
         member: selectedMember,
         menuName: menuName.trim() || '오늘의 한 끼',
         comment: comment.trim(),
-        imageUrl: isNoPhotoSubmission ? '/mdm.jpg' : imagePreview,
+        imageUrl: isNoPhotoSubmission ? '/mdm.jpg' : uploadedList[0],
+        imageUrls: isNoPhotoSubmission ? [] : uploadedList,
         isNoPhoto: isNoPhotoSubmission,
         exifTakenAt: finalExifTakenAt,
         adminId: checkAdmin ? effAdminId : undefined,
@@ -826,53 +848,143 @@ export const NewMealModal: React.FC<NewMealModalProps> = ({
               onChange={(e) => handleFileChange(e, true)}
               className="hidden"
             />
-            {/* 일반 사진/앨범 선택용 input */}
+            {/* 일반 사진/앨범 선택용 input (최대 2장 다중 선택 지원) */}
             <input
               ref={fileInputRef}
               type="file"
               accept="image/*"
+              multiple
               onChange={(e) => handleFileChange(e, false)}
               className="hidden"
             />
 
             {imagePreview ? (
-              <div className="relative aspect-[16/9] w-full rounded-xl overflow-hidden bg-slate-950 border border-amber-500/40 group">
-                <img
-                  src={imagePreview}
-                  alt="미리보기"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center space-x-2">
-                  <button
-                    type="button"
-                    onClick={() => cameraInputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs hover:bg-amber-400 flex items-center gap-1.5 cursor-pointer shadow-md"
-                  >
-                    <Camera className="w-3.5 h-3.5" />
-                    카메라 재촬영
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-lg bg-slate-800 text-white font-semibold text-xs hover:bg-slate-700 border border-slate-600 flex items-center gap-1.5 cursor-pointer shadow-md"
-                  >
-                    <ImageIcon className="w-3.5 h-3.5" />
-                    앨범에서 교체
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setImagePreview(null);
-                      setSelectedFile(null);
-                      setExifInfo(null);
-                      setExifRejectInfo(null);
-                      isDirectCameraRef.current = false;
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-rose-600/90 text-white text-xs font-semibold hover:bg-rose-500 cursor-pointer"
-                  >
-                    사진 삭제
-                  </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-slate-950 border border-amber-500/40 group">
+                  <img
+                    src={imagePreview}
+                    alt="미리보기 1"
+                    className="w-full h-full object-cover"
+                  />
+                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/70 text-[10px] font-bold text-amber-300 border border-amber-400/40">
+                    사진 1
+                  </span>
+                  <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity flex flex-wrap items-center justify-center gap-1.5 p-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        uploadSlotRef.current = 0;
+                        cameraInputRef.current?.click();
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold text-[11px] hover:bg-amber-400 flex items-center gap-1 cursor-pointer shadow-md"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      재촬영
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        uploadSlotRef.current = 0;
+                        fileInputRef.current?.click();
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-800 text-white font-semibold text-[11px] hover:bg-slate-700 border border-slate-600 flex items-center gap-1 cursor-pointer shadow-md"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      교체
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (extraImagePreview) {
+                          setImagePreview(extraImagePreview);
+                          setExtraImagePreview(null);
+                        } else {
+                          setImagePreview(null);
+                          setSelectedFile(null);
+                          setExifInfo(null);
+                          setExifRejectInfo(null);
+                          isDirectCameraRef.current = false;
+                        }
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-rose-600/90 text-white text-[11px] font-semibold hover:bg-rose-500 cursor-pointer"
+                    >
+                      삭제
+                    </button>
+                  </div>
                 </div>
+
+                {extraImagePreview ? (
+                  <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-slate-950 border border-cyan-500/40 group">
+                    <img
+                      src={extraImagePreview}
+                      alt="미리보기 2"
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/70 text-[10px] font-bold text-cyan-300 border border-cyan-400/40">
+                      사진 2
+                    </span>
+                    <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity flex flex-wrap items-center justify-center gap-1.5 p-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          uploadSlotRef.current = 1;
+                          cameraInputRef.current?.click();
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-bold text-[11px] hover:bg-amber-400 flex items-center gap-1 cursor-pointer shadow-md"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        재촬영
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          uploadSlotRef.current = 1;
+                          fileInputRef.current?.click();
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 text-white font-semibold text-[11px] hover:bg-slate-700 border border-slate-600 flex items-center gap-1 cursor-pointer shadow-md"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        교체
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setExtraImagePreview(null)}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-600/90 text-white text-[11px] font-semibold hover:bg-rose-500 cursor-pointer"
+                      >
+                        삭제
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="aspect-[4/3] w-full rounded-xl border-2 border-dashed border-slate-700 hover:border-cyan-400/60 bg-slate-950/60 flex flex-col items-center justify-center gap-2 p-3 text-center">
+                    <span className="text-xs font-bold text-cyan-300">+ 2번째 사진 추가 (선택)</span>
+                    <span className="text-[10px] text-slate-400">최대 2장까지 함께 평가됩니다</span>
+                    <div className="flex items-center gap-1.5 mt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          uploadSlotRef.current = 1;
+                          cameraInputRef.current?.click();
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-500/90 hover:bg-amber-400 text-slate-950 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        촬영
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          uploadSlotRef.current = 1;
+                          fileInputRef.current?.click();
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-[11px] border border-slate-600 flex items-center gap-1 cursor-pointer"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        앨범
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="border-2 border-dashed border-slate-700 hover:border-amber-500/60 rounded-xl p-5 text-center transition-colors bg-slate-950/60">

@@ -63,19 +63,52 @@ export const MealCard: React.FC<MealCardProps> = ({
       ) : null}
 
       {/* 이미지 영역 */}
-      <div
-        onClick={() => onImageClick(meal.imageUrl, `${meal.member}님의 ${meal.menuName}`)}
-        className={`relative aspect-[4/3] w-full overflow-hidden bg-slate-950 cursor-pointer group/img ${
-          meal.isWinner || meal.score !== undefined ? '' : 'rounded-t-2xl'
-        }`}
-      >
-        <img
-          src={meal.imageUrl}
-          alt={meal.menuName}
-          className="w-full h-full object-cover transition-transform duration-500 group-hover/img:scale-105"
-          loading="lazy"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-black/30 opacity-60 group-hover/img:opacity-40 transition-opacity" />
+      {(() => {
+        const photos = (meal.imageUrls && meal.imageUrls.length > 0 ? meal.imageUrls : [meal.imageUrl])
+          .filter(Boolean)
+          .slice(0, 2);
+        const isMulti = photos.length > 1;
+        return (
+          <div
+            onClick={() => !isMulti && onImageClick(photos[0], `${meal.member}님의 ${meal.menuName}`)}
+            className={`relative aspect-[4/3] w-full overflow-hidden bg-slate-950 cursor-pointer group/img ${
+              meal.isWinner || meal.score !== undefined ? '' : 'rounded-t-2xl'
+            }`}
+          >
+            {isMulti ? (
+              <div className="grid grid-cols-2 gap-0.5 w-full h-full">
+                {photos.map((src, idx) => (
+                  <div
+                    key={`${src}-${idx}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onImageClick(src, `${meal.member}님의 ${meal.menuName} (${idx + 1}/2)`);
+                    }}
+                    className="relative w-full h-full overflow-hidden"
+                  >
+                    <img
+                      src={src}
+                      alt={`${meal.menuName} ${idx + 1}`}
+                      className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
+                      loading="lazy"
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <img
+                src={photos[0]}
+                alt={meal.menuName}
+                className="w-full h-full object-cover transition-transform duration-500 group-hover/img:scale-105"
+                loading="lazy"
+              />
+            )}
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-black/30 opacity-60 group-hover/img:opacity-40 transition-opacity" />
+            {isMulti && (
+              <span className="pointer-events-none absolute bottom-2.5 right-3 z-10 px-2 py-0.5 rounded-full bg-black/70 border border-white/20 text-[10px] font-bold text-cyan-200 backdrop-blur-md">
+                📷 2장
+              </span>
+            )}
 
         {/* 멤버 뱃지 (이미지 좌상단) */}
         <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5">
@@ -99,12 +132,14 @@ export const MealCard: React.FC<MealCardProps> = ({
         </div>
 
         {/* 클릭 시 확대 안내 오버레이 */}
-        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover/img:opacity-100 transition-opacity bg-black/30">
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 group-hover/img:opacity-100 transition-opacity bg-black/30">
           <span className="text-xs bg-slate-900/90 text-white font-medium px-3 py-1.5 rounded-full border border-slate-700 shadow-lg">
             🔍 사진 크게보기
           </span>
         </div>
       </div>
+        );
+      })()}
 
       {/* 본문 정보 영역 (클릭 시 상세 모달 오픈 & 댓글 작성) */}
       <div

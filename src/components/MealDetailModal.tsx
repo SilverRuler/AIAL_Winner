@@ -361,24 +361,60 @@ export const MealDetailModal: React.FC<MealDetailModalProps> = ({
             )}
           </div>
 
-          {/* 2. 사진 미리보기 카드 (클릭 시 전체화면 확대) */}
-          <div
-            onClick={() => onImageClick(meal.imageUrl, `${meal.member}님의 ${meal.menuName}`)}
-            className="relative aspect-[16/9] w-full rounded-2xl overflow-hidden bg-slate-900 border border-slate-800 cursor-pointer group shadow-lg"
-            title="클릭하여 원본 사진 확대보기"
-          >
-            <img
-              src={meal.imageUrl}
-              alt={meal.menuName}
-              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-102"
-            />
-            <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 text-white text-xs font-bold backdrop-blur-md border border-white/20 shadow-xl">
-                <ExternalLink className="w-3.5 h-3.5" />
-                사진 원본 크게보기
-              </span>
-            </div>
-          </div>
+          {/* 2. 사진 미리보기 카드 (최대 2장 지원 · 클릭 시 전체화면 확대) */}
+          {(() => {
+            const photos = (meal.imageUrls && meal.imageUrls.length > 0 ? meal.imageUrls : [meal.imageUrl])
+              .filter(Boolean)
+              .slice(0, 2);
+            if (photos.length > 1) {
+              return (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {photos.map((src, idx) => (
+                    <div
+                      key={`${src}-${idx}`}
+                      onClick={() => onImageClick(src, `${meal.member}님의 ${meal.menuName} (${idx + 1}/2)`)}
+                      className="relative aspect-[4/3] w-full rounded-2xl overflow-hidden bg-slate-900 border border-slate-800 cursor-pointer group shadow-lg"
+                      title="클릭하여 원본 사진 확대보기"
+                    >
+                      <img
+                        src={src}
+                        alt={`${meal.menuName} ${idx + 1}`}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-102"
+                      />
+                      <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-black/70 text-[10px] font-bold text-white border border-white/15">
+                        {idx + 1} / 2
+                      </span>
+                      <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 text-white text-xs font-bold backdrop-blur-md border border-white/20 shadow-xl">
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          사진 원본 크게보기
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            }
+            return (
+              <div
+                onClick={() => onImageClick(photos[0], `${meal.member}님의 ${meal.menuName}`)}
+                className="relative aspect-[16/9] w-full rounded-2xl overflow-hidden bg-slate-900 border border-slate-800 cursor-pointer group shadow-lg"
+                title="클릭하여 원본 사진 확대보기"
+              >
+                <img
+                  src={photos[0]}
+                  alt={meal.menuName}
+                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-102"
+                />
+                <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 text-white text-xs font-bold backdrop-blur-md border border-white/20 shadow-xl">
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    사진 원본 크게보기
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* 3. AI 미식 심사평 (평가된 경우) */}
           {meal.aiReview && (

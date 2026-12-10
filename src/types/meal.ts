@@ -33,7 +33,8 @@ export interface MealEntry {
   member: string; // 멤버 이름 (12명 중 1명)
   menuName: string; // 메뉴 이름
   comment?: string; // 코멘트 / 소개
-  imageUrl: string; // 이미지 Data URI 또는 URL
+  imageUrl: string; // 이미지 Data URI 또는 URL (대표 1번째 이미지)
+  imageUrls?: string[]; // 최대 2장 이미지 URL 목록
   isNoPhoto?: boolean; // 사내 보안(MDM) 등으로 사진 없이 텍스트만 등록된 식사 여부
   exifTakenAt?: string; // 카메라 원본 촬영 일시 (예: 2026-11-05 07:45)
   isWinner?: boolean; // 이번 타임대 AI 승자 여부

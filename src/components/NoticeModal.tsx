@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { X, Bell, Wallet, Gift, Trophy, ShieldAlert } from 'lucide-react';
+import { X, Bell, Wallet, Gift, Trophy, ShieldAlert, Camera } from 'lucide-react';
 
 interface NoticeModalProps {
   isOpen: boolean;
@@ -52,6 +52,19 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
 
         {/* 본문 */}
         <div className="p-5 text-xs sm:text-sm text-slate-200 space-y-3">
+          {/* 시즌2 사진 2장 업로드 안내 (상단 강조 카드) */}
+          <div className="bg-slate-950/90 rounded-2xl border border-cyan-400/50 px-4 py-3.5 shadow-[0_0_20px_rgba(34,211,238,0.1)]">
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-cyan-400/15 text-cyan-200 border border-cyan-400/50 shrink-0">
+                <Camera className="w-3 h-3" />
+                시즌2 특별 기능
+              </span>
+              <span className="text-xs sm:text-sm font-black text-white">사진 최대 2장 업로드 지원</span>
+            </div>
+            <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed font-medium">
+              한 게시물당 식사 사진을 <strong className="text-cyan-300">최대 2장</strong>까지 동시에 올릴 수 있습니다. (1장만 등록도 가능) · AI 심사위원이 <strong className="text-white">2장의 사진을 모두 함께</strong> 보고 종합 평가합니다.
+            </p>
+          </div>
           <div className="bg-slate-950/80 rounded-xl border border-amber-500/40 overflow-hidden">
             <div className="px-4 py-3 flex items-center justify-between gap-2 border-b border-slate-800/80">
               <div className="flex items-center gap-2.5 min-w-0 overflow-x-auto no-scrollbar touch-pan-x">

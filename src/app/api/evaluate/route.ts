@@ -456,18 +456,31 @@ async function evaluateSingleMeal(
     };
   }
 
-  const userPrompt = `참가자: ${member}\n출품 메뉴(제목): ${tDesc}\n코멘트: ${cDesc}\n제출된 식사 사진을 직접 시각적으로 관찰하여 미식 평가와 점수를 매겨주세요.`;
+  const rawImageUrls = (
+    Array.isArray(entry.imageUrls) && entry.imageUrls.length > 0
+      ? entry.imageUrls
+      : imageUrl
+      ? [imageUrl]
+      : []
+  )
+    .filter((u: unknown): u is string => typeof u === 'string' && !!u.trim())
+    .slice(0, 2);
+
+  const userPrompt =
+    rawImageUrls.length > 1
+      ? `참가자: ${member}\n출품 메뉴(제목): ${tDesc}\n코멘트: ${cDesc}\n제출된 식사 사진 총 ${rawImageUrls.length}장을 모두 함께 직접 시각적으로 관찰하여 종합 미식 평가와 점수를 매겨주세요.`
+      : `참가자: ${member}\n출품 메뉴(제목): ${tDesc}\n코멘트: ${cDesc}\n제출된 식사 사진을 직접 시각적으로 관찰하여 미식 평가와 점수를 매겨주세요.`;
 
   // 1순위 & 2순위: NVIDIA NIM Vision 모델 호출
   if (NVIDIA_API_KEY) {
-    let imageBase64: string | null = null;
-    if (imageUrl) {
+    const imageBase64List: string[] = [];
+    for (const u of rawImageUrls) {
       try {
-        const imgRes = await fetch(imageUrl, { signal: AbortSignal.timeout(8000) });
+        const imgRes = await fetch(u, { signal: AbortSignal.timeout(8000) });
         if (imgRes.ok) {
           const ab = await imgRes.arrayBuffer();
           const cType = imgRes.headers.get('content-type') || 'image/jpeg';
-          imageBase64 = `data:${cType};base64,${Buffer.from(ab).toString('base64')}`;
+          imageBase64List.push(`data:${cType};base64,${Buffer.from(ab).toString('base64')}`);
         }
       } catch (imgErr) {
         console.warn(`[Single Meal Eval] Image download failed for ${member}:`, imgErr);
@@ -513,8 +526,8 @@ async function evaluateSingleMeal(
 {"score": 85, "review": "이 식사는 ...인 것 같으며, ... 높은 완성도를 평가하여 85점을 부여했습니다."}`;
 
     const contentList: any[] = [{ type: 'text', text: userPrompt }];
-    if (imageBase64) {
-      contentList.push({ type: 'image_url', image_url: { url: imageBase64 } });
+    for (const b64 of imageBase64List) {
+      contentList.push({ type: 'image_url', image_url: { url: b64 } });
     }
 
     // 1순위: NIM Mistral Large (mistralai/mistral-large-4-1t-a52b)

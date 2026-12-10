@@ -230,7 +230,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { date, time, slot, member, menuName, comment, imageUrl, isNoPhoto, exifTakenAt, adminId, adminPw } = body;
+    const { date, time, slot, member, menuName, comment, imageUrl, imageUrls, isNoPhoto, exifTakenAt, adminId, adminPw } = body;
 
     const isAdmin =
       (adminId === ADMIN_ID && adminPw === ADMIN_PW) ||
@@ -245,8 +245,18 @@ export async function POST(request: NextRequest) {
     }
 
     const rawImageUrl = typeof imageUrl === 'string' ? imageUrl.trim() : '';
+    const rawImageUrls = (
+      Array.isArray(imageUrls)
+        ? imageUrls
+            .map((u: unknown) => (typeof u === 'string' ? u.trim() : ''))
+            .filter((u: string) => u && u !== '/mdm.jpg')
+        : []
+    ).slice(0, 2);
+    if (rawImageUrls.length === 0 && rawImageUrl && rawImageUrl !== '/mdm.jpg') {
+      rawImageUrls.push(rawImageUrl);
+    }
     const trimmedMenuName = typeof menuName === 'string' ? menuName.trim() : '';
-    const noPhotoMode = Boolean(isNoPhoto || !rawImageUrl || rawImageUrl === '/mdm.jpg');
+    const noPhotoMode = Boolean(isNoPhoto || rawImageUrls.length === 0);
 
     // 사진 OR 제목(메뉴 이름) 둘 중 하나는 필수
     if (noPhotoMode && !trimmedMenuName) {
@@ -286,10 +296,15 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // oci2 이미지 스토리지 연동 (/root/AIAL_Winner/related/meal-battle/winner_aial/YYYY-MM-DD/) — 사진 미첨부(MDM) 시 /mdm.jpg 기본 적용
-    const finalImageUrl = noPhotoMode
-      ? '/mdm.jpg'
-      : await uploadImageToStorage(rawImageUrl, mealDate, mealId);
+    // oci2 이미지 스토리지 연동 (/root/AIAL_Winner/related/meal-battle/winner_aial/YYYY-MM-DD/) — 최대 2장, 사진 미첨부(MDM) 시 /mdm.jpg 기본 적용
+    const uploadedImageUrls = noPhotoMode
+      ? []
+      : await Promise.all(
+          rawImageUrls.map((u, idx) =>
+            uploadImageToStorage(u, mealDate, idx === 0 ? mealId : `${mealId}_${idx + 1}`)
+          )
+        );
+    const finalImageUrl = noPhotoMode ? '/mdm.jpg' : uploadedImageUrls[0];
 
     // 클라이언트 IP, User-Agent 및 기기 식별 쿠키 추출 (몽고디비 내부 기록용, UI 비공개)
     const identity = extractRequestIdentity(request);
@@ -305,6 +320,7 @@ export async function POST(request: NextRequest) {
       menuName: finalMenuName,
       comment: (comment || '').trim(),
       imageUrl: finalImageUrl,
+      ...(uploadedImageUrls.length > 1 ? { imageUrls: uploadedImageUrls } : {}),
       isNoPhoto: noPhotoMode,
       exifTakenAt: noPhotoMode
         ? `${mealDate} ${time || kstNow.time} (사내 MDM · 사진 미첨부)`

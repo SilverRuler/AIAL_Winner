@@ -54,7 +54,7 @@ import { RewardModal } from '@/components/RewardModal';
 import { AdminQuizModal } from '@/components/AdminQuizModal';
 import { ModelHealthBar } from '@/components/ModelHealthBar';
 import { MealDetailModal } from '@/components/MealDetailModal';
-import { getLocalMeals, saveLocalMeals, calculateMemberWinStats } from '@/lib/storage';
+import { getLocalMeals, saveLocalMeals, calculateMemberWinStats, isSeason2Meal } from '@/lib/storage';
 
 export default function Home() {
   const router = useRouter();
@@ -679,21 +679,29 @@ export default function Home() {
     currentSlotMeals,
   ]);
 
-  // 12인의 승리 랭킹 통계 산출
+  // 식사배틀 시즌2 (2026-12-10 저녁부터) / 시즌1 분리
+  const season2Meals = useMemo(() => meals.filter(isSeason2Meal), [meals]);
+  const season1Meals = useMemo(() => meals.filter((m) => !isSeason2Meal(m)), [meals]);
+
+  // 12인의 승리 랭킹 통계 산출 (시즌2 기준, 시즌1은 별도 보관)
   const memberWinStats = useMemo(() => {
-    return calculateMemberWinStats(meals);
-  }, [meals]);
+    return calculateMemberWinStats(season2Meals);
+  }, [season2Meals]);
+
+  const prevSeasonWinStats = useMemo(() => {
+    return calculateMemberWinStats(season1Meals);
+  }, [season1Meals]);
 
   const totalWinsCount = useMemo(() => {
-    return meals.filter((m) => m.isWinner).length;
-  }, [meals]);
+    return season2Meals.filter((m) => m.isWinner).length;
+  }, [season2Meals]);
 
-  // BEST WINNER 계산:
+  // BEST WINNER 계산 (시즌2 기준):
   // 1. WIN을 가장 많이 획득한 멤버 선정
   // 2. 동률(2명 이상 동일 WIN 개수)일 경우 가장 마지막에 WIN을 받은 멤버 우선
   // 3. 해당 멤버의 음식들(우승작 및 전체 등록작) 제공
   const bestWinnerData = useMemo<BestWinnerInfo | null>(() => {
-    const winnerMeals = meals.filter((m) => m.isWinner);
+    const winnerMeals = season2Meals.filter((m) => m.isWinner);
     if (winnerMeals.length === 0) return null;
 
     const memberMap: Record<
@@ -707,7 +715,7 @@ export default function Home() {
       }
     > = {};
 
-    for (const m of meals) {
+    for (const m of season2Meals) {
       if (!memberMap[m.member]) {
         memberMap[m.member] = {
           member: m.member,
@@ -1885,6 +1893,8 @@ export default function Home() {
         isOpen={isLeaderboardOpen}
         onClose={() => setIsLeaderboardOpen(false)}
         stats={memberWinStats}
+        season={2}
+        prevSeasonStats={prevSeasonWinStats}
         onSelectMemberReward={(member) => {
           setRewardTargetMember(member);
           setIsRewardOpen(true);

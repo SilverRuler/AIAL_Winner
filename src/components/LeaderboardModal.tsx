@@ -1,9 +1,15 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { X, Trophy, Crown, Flame, Award, Coins } from 'lucide-react';
 import { MemberWinStats } from '@/types/meal';
 import { getMemberInfo } from '@/constants/members';
+
+const SEASON1_MEAL_TITLES: Record<number, { label: string; badgeClass: string }> = {
+  1: { label: '스고이 미식가', badgeClass: 'bg-amber-500/20 text-amber-200 border-amber-400/50' },
+  2: { label: '갓코이 미식가', badgeClass: 'bg-slate-400/20 text-slate-200 border-slate-400/50' },
+  3: { label: '스게 미식가', badgeClass: 'bg-orange-500/20 text-orange-200 border-orange-400/50' },
+};
 
 interface LeaderboardModalProps {
   isOpen: boolean;
@@ -13,6 +19,8 @@ interface LeaderboardModalProps {
   mode?: 'meal' | 'gacha';
   usedWinsByMember?: Record<string, number>;
   availableSolByMember?: Record<string, number>;
+  season?: number;
+  prevSeasonStats?: MemberWinStats[];
 }
 
 export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
@@ -23,10 +31,16 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   mode = 'meal',
   usedWinsByMember = {},
   availableSolByMember = {},
+  season,
+  prevSeasonStats,
 }) => {
+  const [tab, setTab] = useState<'cur' | 'prev'>('cur');
   if (!isOpen) return null;
 
   const isGacha = mode === 'gacha';
+  const hasSeasons = !!season && season > 1 && !!prevSeasonStats?.length;
+  const viewPrev = hasSeasons && tab === 'prev';
+  const rows = viewPrev ? prevSeasonStats! : stats;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-fade-in overflow-y-auto">
@@ -73,14 +87,39 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           </div>
         </div>
 
+        {/* 시즌 탭 */}
+        {hasSeasons && (
+          <div className="px-4 sm:px-5 pt-4 flex gap-2">
+            {[
+              { k: 'cur' as const, t: `🏆 시즌${season} (진행 중)` },
+              { k: 'prev' as const, t: `📜 시즌${season! - 1} 기록` },
+            ].map((b) => (
+              <button
+                key={b.k}
+                type="button"
+                onClick={() => setTab(b.k)}
+                className={`flex-1 py-2 rounded-xl text-xs font-black border transition-colors cursor-pointer ${tab === b.k ? 'bg-amber-500/20 border-amber-400/60 text-amber-200' : 'bg-slate-800/60 border-slate-700 text-slate-400 hover:text-slate-200'}`}
+              >
+                {b.t}
+              </button>
+            ))}
+          </div>
+        )}
+        {viewPrev && !isGacha && (
+          <div className="mx-4 sm:mx-5 mt-3 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 font-bold">
+            시즌{season! - 1} 최종 기록 (영구 보존) · 1위 스고이 미식가 · 2위 갓코이 미식가 · 3위 스게 미식가
+          </div>
+        )}
+
         {/* 랭킹 목록 */}
         <div className="p-4 sm:p-5 space-y-2.5 max-h-[70vh] overflow-y-auto">
-          {stats.map((stat, idx) => {
+          {rows.map((stat, idx) => {
             const memberInfo = getMemberInfo(stat.member);
             const rank = idx + 1;
             const isFirst = rank === 1 && stat.totalWins > 0;
             const isSecond = rank === 2 && stat.totalWins > 0;
             const isThird = rank === 3 && stat.totalWins > 0;
+            const season1Title = viewPrev && !isGacha && stat.totalWins > 0 ? SEASON1_MEAL_TITLES[rank] : null;
             const usedCount = usedWinsByMember[stat.member] || 0;
             const availCount = Math.max(0, stat.totalWins - usedCount);
             const availSol = availableSolByMember[stat.member] || 0;
@@ -121,7 +160,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                       >
                         {stat.member}
                       </span>
-                      {stat.totalWins >= 3 && (
+                      {season1Title ? (
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-black gap-1 ${season1Title.badgeClass}`}>
+                          <Flame className="w-3 h-3 fill-current" />
+                          {season1Title.label}
+                        </span>
+                      ) : stat.totalWins >= 3 && (
                         <span className="inline-flex items-center text-[10px] text-orange-400 font-semibold gap-0.5">
                           <Flame className="w-3 h-3 fill-orange-400" />
                           {isGacha ? '가챠 고수' : '미식가'}

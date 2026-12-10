@@ -32,6 +32,16 @@ export function saveLocalMeals(meals: MealEntry[]): void {
 }
 
 /**
+ * 식사배틀 시즌 2 기준 (2026-12-10 저녁부터 시즌 2, 그 이전은 시즌 1 영구 보관)
+ */
+export const MEAL_SEASON2_START_DATE = '2026-12-10';
+export const MEAL_SEASON2_START_SLOT = '저녁';
+
+export function isSeason2Meal(entry: Pick<MealEntry, 'date' | 'slot'>): boolean {
+  return entry.date > MEAL_SEASON2_START_DATE || (entry.date === MEAL_SEASON2_START_DATE && entry.slot === MEAL_SEASON2_START_SLOT);
+}
+
+/**
  * 12인의 멤버별 총 등록 수, 승리(WIN) 횟수, 승률 통계 산출
  */
 export function calculateMemberWinStats(meals: MealEntry[]): MemberWinStats[] {

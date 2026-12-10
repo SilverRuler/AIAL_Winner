@@ -280,7 +280,23 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="hidden sm:inline">잔고</span>
             </button>
 
-            {/* 4) 명예의 전당 (12-08: 잔고와 자리 바꿈) */}
+            {/* 4) 🧱 12-08 블록 마을 (village.silverruler.cloud · GCP gem) */}
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window === 'undefined') return;
+                const savedMem = localStorage.getItem('aial_gacha_member') || '';
+                const qs = savedMem ? `?member=${encodeURIComponent(savedMem)}` : '';
+                window.location.href = `https://village.silverruler.cloud${qs}`;
+              }}
+              className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-lime-500/20 to-emerald-600/25 border border-lime-400/60 text-lime-200 hover:text-white hover:from-lime-500/35 hover:to-emerald-600/40 transition-all text-[11px] sm:text-sm font-black shrink-0 shadow-sm shadow-emerald-900/40 cursor-pointer"
+              title="블록 마을 · 12명이 함께 짓는 블록 월드"
+            >
+              <Blocks className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-lime-300" />
+              <span>마을</span>
+            </button>
+
+            {/* 5) 명예의 전당 */}
             <button
               onClick={onOpenLeaderboard}
               className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-900 border border-amber-500/30 text-amber-300 hover:bg-amber-500/10 hover:border-amber-500/60 transition-all text-[11px] sm:text-sm font-semibold shrink-0 cursor-pointer"
@@ -293,9 +309,7 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
             </button>
 
-            {/* 5) 실시간 눈치 미니게임 (mini.silverruler.xyz · 가챠게임 바로 왼쪽)
-                2026-12-01: 4500 비표준 포트+평문 HTTP는 일부 회사망 방화벽이 막아, gacha.silverruler.xyz와
-                동일하게 전용 서브도메인을 붙여 표준 443 포트(HTTPS)로 서빙하도록 전환 */}
+            {/* 5.5) 실시간 눈치 미니게임 (mini.silverruler.cloud) */}
             <button
               type="button"
               onClick={() => {
@@ -310,22 +324,6 @@ export const Header: React.FC<HeaderProps> = ({
               <Dices className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-fuchsia-300" />
               <span className="sm:hidden">타임</span>
               <span className="hidden sm:inline">타임어택</span>
-            </button>
-
-            {/* 5.5) 🧱 12-08 블록 마을 (village.silverruler.cloud · GCP gem) — 타임어택과 가챠 사이 */}
-            <button
-              type="button"
-              onClick={() => {
-                if (typeof window === 'undefined') return;
-                const savedMem = localStorage.getItem('aial_gacha_member') || '';
-                const qs = savedMem ? `?member=${encodeURIComponent(savedMem)}` : '';
-                window.location.href = `https://village.silverruler.cloud${qs}`;
-              }}
-              className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-lime-500/20 to-emerald-600/25 border border-lime-400/60 text-lime-200 hover:text-white hover:from-lime-500/35 hover:to-emerald-600/40 transition-all text-[11px] sm:text-sm font-black shrink-0 shadow-sm shadow-emerald-900/40 cursor-pointer"
-              title="블록 마을 · 12명이 함께 짓는 블록 월드"
-            >
-              <Blocks className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-lime-300" />
-              <span>마을</span>
             </button>
 
             {/* 6) UFO 가챠게임 버튼 (서버 설정에 따라 4000 Jolt / 4100 Rapier 즉시 스위칭 리다이렉션) */}

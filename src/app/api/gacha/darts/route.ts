@@ -39,13 +39,18 @@ const TIERS: [number, number][] = [
 ];
 /** 판 움직임 — 웹(DartsStage.tsx)과 같은 식 */
 type Spin = { th0: number; w: number; ph: number };
-// 12-10: 판 자체도 시계방향으로 소폭 꿀렁꿀렁 회전 (주기 10000ms 고정, 회전 속도 22.5~37.5°/s 유지)
+type Wind = { wx: number; wy: number };
+// 12-10: 판 중심은 제자리에 고정(어지러운 꿀렁임 제거), 시계방향 회전(22.5~37.5°/s) + 매 발 바람 시스템
 function boardAt(sp: Spin, t: number) {
-  const a = (2 * Math.PI * t) / 10000 + sp.ph;
-  const cx = 0.085 * Math.sin(a) + 0.02 * Math.sin(a * 2.3);
-  const cy = 0.085 * Math.cos(a) + 0.018 * Math.cos(a * 1.7);
+  const cx = 0;
+  const cy = 0;
   const th = ((sp.th0 + (sp.w * t) / 1000) * Math.PI) / 180;
   return { cx, cy, th };
+}
+function nextWind(): Wind {
+  const ang = rnd(0, Math.PI * 2);
+  const mag = rnd(0.06, 0.16);
+  return { wx: Math.round(Math.cos(ang) * mag * 10000) / 10000, wy: Math.round(Math.sin(ang) * mag * 10000) / 10000 };
 }
 function toLocal(sp: Spin, t: number, x: number, y: number) {
   const b = boardAt(sp, t);
@@ -54,7 +59,7 @@ function toLocal(sp: Spin, t: number, x: number, y: number) {
 }
 
 type Hit = { x: number; y: number; lx: number; ly: number; t: number; score: number; label: string };
-type Round = { id: string; member: string; throws: Hit[]; createdAt: number; expiresAt: number; t0: number; spin: Spin };
+type Round = { id: string; member: string; throws: Hit[]; createdAt: number; expiresAt: number; t0: number; spin: Spin; wind: Wind };
 const g = globalThis as unknown as { __aialDarts?: Map<string, Round> };
 const rounds: Map<string, Round> = g.__aialDarts || (g.__aialDarts = new Map());
 function sweep(now: number) {
@@ -100,7 +105,7 @@ export async function POST(request: NextRequest) {
       const ops = await getGachaMachineOps(db);
       if (ops.suspended) return jsonNoStore({ success: false, suspended: true, message: '현재 가챠 전체가 운영 중단(점검중) 상태입니다.' }, 503);
       if ((ops.suspendedMinigames || []).includes('darts' as any)) return jsonNoStore({ success: false, suspended: true, message: '다트는 현재 운영 중단(점검중) 상태입니다.' }, 503);
-      for (const r of rounds.values()) if (r.member === member && r.throws.length < 3) return jsonNoStore({ success: true, resumed: true, roundId: r.id, t0: r.t0, spin: r.spin, now, throws: r.throws.map(pub) });
+      for (const r of rounds.values()) if (r.member === member && r.throws.length < 3) return jsonNoStore({ success: true, resumed: true, roundId: r.id, t0: r.t0, spin: r.spin, wind: r.wind, now, throws: r.throws.map(pub) });
       const quota = await tryConsumeDailyQuota(db, member, 'darts_plays', 1, DARTS_DAILY_LIMIT, now);
       if (!quota.allowed) return jsonNoStore({ success: false, message: `오늘 다트(하루 ${DARTS_DAILY_LIMIT}판)를 모두 했어요. 내일 다시 도전해 주세요!` }, 429);
       const t = await db.collection('gacha_tickets').findOneAndUpdate(
@@ -113,10 +118,11 @@ export async function POST(request: NextRequest) {
         return jsonNoStore({ success: false, message: `${member}님의 가챠권이 부족해요.` }, 400);
       }
       const id = `dart_${now}_${randomBytes(3).toString('hex')}`;
-      const spin: Spin = { th0: rnd(0, 360), w: rnd(22.5, 37.5), ph: rnd(0, Math.PI * 2) }; // 12-10: 시계방향 회전 + 소폭 꿀렁 공전
+      const spin: Spin = { th0: rnd(0, 360), w: rnd(22.5, 37.5), ph: 0 };
+      const wind = nextWind();
       const t0 = Date.now();
-      rounds.set(id, { id, member, throws: [], createdAt: now, expiresAt: now + 30 * 60 * 1000, t0, spin });
-      return jsonNoStore({ success: true, roundId: id, t0, spin, now: Date.now(), throws: [], dailyQuota: { used: quota.usedAfter, limit: DARTS_DAILY_LIMIT }, ticketsByMember: await getAllMemberTicketBalances(db) });
+      rounds.set(id, { id, member, throws: [], createdAt: now, expiresAt: now + 30 * 60 * 1000, t0, spin, wind });
+      return jsonNoStore({ success: true, roundId: id, t0, spin, wind, now: Date.now(), throws: [], dailyQuota: { used: quota.usedAfter, limit: DARTS_DAILY_LIMIT }, ticketsByMember: await getAllMemberTicketBalances(db) });
     }
 
     if (action === 'throw') {
@@ -133,13 +139,18 @@ export async function POST(request: NextRequest) {
       let t = Number(body?.t);
       if (!Number.isFinite(t)) t = el - 120;
       t = Math.max(prevT, Math.min(el, Math.max(el - 350, t)));
-      const { lx, ly } = toLocal(r.spin, t, x, y);
+      const landX = x + r.wind.wx;
+      const landY = y + r.wind.wy;
+      const { lx, ly } = toLocal(r.spin, t, landX, landY);
       const s = scoreAt(lx, ly);
-      const hit: Hit = { x: r4(x), y: r4(y), lx: r4(lx), ly: r4(ly), t: Math.round(t), ...s };
+      const hit: Hit = { x: r4(landX), y: r4(landY), lx: r4(lx), ly: r4(ly), t: Math.round(t), ...s };
       r.throws.push(hit);
       r.expiresAt = now + 30 * 60 * 1000;
       const total = r.throws.reduce((a, b) => a + b.score, 0);
-      if (r.throws.length < 3) return jsonNoStore({ success: true, hit: pub(hit), n: r.throws.length, total, done: false });
+      if (r.throws.length < 3) {
+        r.wind = nextWind();
+        return jsonNoStore({ success: true, hit: pub(hit), wind: r.wind, n: r.throws.length, total, done: false });
+      }
 
       rounds.delete(r.id);
       const reward = rewardOf(total);

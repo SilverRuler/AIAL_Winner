@@ -29,19 +29,19 @@ const SEG = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12,
 const R_MM = 170;
 export const dynamic = 'force-dynamic';
 const TIERS: [number, number][] = [
-  // 12-08: 기준 완화 (40·60·80·100·120·140점)
-  [140, 10],
-  [120, 7],
-  [100, 5],
-  [80, 3],
-  [60, 2],
-  [40, 1],
+  // 12-10: 기준 조정 (30·40·50·60·70·100점)
+  [100, 10],
+  [70, 7],
+  [60, 5],
+  [50, 3],
+  [40, 2],
+  [30, 1],
 ];
 /** 판 움직임 — 웹(DartsStage.tsx)과 같은 식 */
 type Spin = { th0: number; w: number; ph: number };
 // 12-10: 판 자체도 시계방향으로 소폭 꿀렁꿀렁 회전 (회전 속도 22.5~37.5°/s 유지)
 function boardAt(sp: Spin, t: number) {
-  const a = (2 * Math.PI * t) / 3600 + sp.ph;
+  const a = (2 * Math.PI * t) / 5400 + sp.ph;
   const cx = 0.085 * Math.sin(a) + 0.02 * Math.sin(a * 2.3);
   const cy = 0.085 * Math.cos(a) + 0.018 * Math.cos(a * 1.7);
   const th = ((sp.th0 + (sp.w * t) / 1000) * Math.PI) / 180;

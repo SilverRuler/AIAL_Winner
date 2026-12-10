@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { arcadeAuth, isMemberName, jsonNoStore, kstDate, spendTickets } from '@/lib/arcade';
 import { getAllMemberTicketBalances, grantGachaTickets, recordGachaLog, releaseDailyQuota, tryConsumeDailyQuota } from '@/lib/gachaServer';
-import { aiTurn, canShake, goStop, newGame, play, view, type Game } from '@/lib/matgoEngine';
+import { aiTurn, canShake, goStop, newGame, passTurn, play, view, type Game } from '@/lib/matgoEngine';
 
 /**
  * 🎴 맞고 1:1 (컴퓨터) (2026-12-08)
@@ -100,8 +100,10 @@ export async function POST(request: NextRequest) {
       cur.betDone = true;
       g.phase = 'over';
       g.result = { winner: 1, points: 0, base: 0, mult: ['다이'], goBy: 0 };
+      await releaseDailyQuota(db, me, 'matgo_plays', 1, now);
       await settle(db, cur);
-      return jsonNoStore({ success: true, game: out(cur), ticketsByMember: await getAllMemberTicketBalances(db) });
+      const qDoc = (await db.collection('gacha_daily_limits').findOne({ _id: `${me}__matgo_plays__${kstDate(now)}` as any })) as any;
+      return jsonNoStore({ success: true, used: Math.max(0, Number(qDoc?.count) || 0), limit: DAILY, game: out(cur), ticketsByMember: await getAllMemberTicketBalances(db) });
     }
     if (choice === 'double') {
       if ((await spendTickets(db, me, 1)) === null) return jsonNoStore({ success: false, message: '따블할 가챠권이 부족해요.', game: out(cur) }, 400);
@@ -119,7 +121,8 @@ export async function POST(request: NextRequest) {
     return jsonNoStore({ success: true, game: out(cur), ...(choice === 'double' ? { ticketsByMember: await getAllMemberTicketBalances(db) } : {}) });
   }
   if (!cur.betDone) return jsonNoStore({ success: false, message: '먼저 판돈을 정해 주세요.', game: out(cur) }, 400);
-  if (body?.action === 'play') err = play(g, 0, Math.floor(Number(body.card)), body.pick === undefined || body.pick === null ? undefined : Math.floor(Number(body.pick)));
+  if (body?.action === 'play') err = play(g, 0, Math.floor(Number(body.card)), body.pick === undefined || body.pick === null ? undefined : Math.floor(Number(body.pick)), Boolean(body.bomb));
+  else if (body?.action === 'pass') err = passTurn(g, 0);
   else if (body?.action === 'go' || body?.action === 'stop') err = goStop(g, 0, body.action === 'go');
   else return jsonNoStore({ success: false }, 400);
   if (err) return jsonNoStore({ success: false, message: err, game: out(cur) }, 400);

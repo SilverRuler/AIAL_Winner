@@ -187,7 +187,13 @@ export async function POST(request: NextRequest) {
     g.bet++;
     return true;
   };
-  if (a === 'die') await finish(db, g, 'die');
+  let diedUsed: number | undefined;
+  if (a === 'die') {
+    await releaseDailyQuota(db, me, 'seotda_plays', 1, now);
+    const qDoc = (await db.collection('gacha_daily_limits').findOne({ _id: `${me}__seotda_plays__${kstDate(now)}` as any })) as any;
+    diedUsed = Math.max(0, Number(qDoc?.count) || 0);
+    await finish(db, g, 'die');
+  }
   else if (resp) {
     // 컴퓨터가 따당을 걸어 온 상태 → 콜(1장 더) 또는 다이
     if (a !== 'call') return jsonNoStore({ success: false, message: '콜 또는 다이를 골라 주세요.', game: view(g) }, 400);
@@ -215,5 +221,5 @@ export async function POST(request: NextRequest) {
       await advance(db, g);
     }
   } else return jsonNoStore({ success: false }, 400);
-  return jsonNoStore({ success: true, game: view(g), ...(g.done ? { ticketsByMember: await getAllMemberTicketBalances(db) } : {}) });
+  return jsonNoStore({ success: true, ...(diedUsed !== undefined ? { used: diedUsed, limit: DAILY } : {}), game: view(g), ...(g.done ? { ticketsByMember: await getAllMemberTicketBalances(db) } : {}) });
 }

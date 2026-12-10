@@ -17,11 +17,13 @@ export const dynamic = 'force-dynamic';
 const DAILY_MAX = 8;
 const LIFE_MS = 10 * 60_000;
 const PICK_DIST = 1.3;
-// 통로·광장 쪽 빈자리 (lobbyLayout 기준)
+// 통로·광장 쪽 시야가 탁 트인 빈자리만 엄선 (기계 뒤/기둥/트리/구석 사각지대 제거)
 const SPOTS0: [number, number][] = [
-  [-8.6, 0.2], [-7.2, 1.6], [-7.2, -1.6], [-9.6, -1.2], [-6.2, 6.0], [-6.2, -6.0],
-  [-0.6, 2.4], [1.6, 2.5], [-2.4, 2.3], [-0.4, -2.6], [-2.2, -3.2], [2.2, -3.4],
-  [3.8, 0.6], [5.6, 1.6], [3.9, -1.0], [6.4, 4.6], [6.4, -4.4], [8.9, 1.9], [8.9, -1.9], [1.0, 6.8], [-3.6, 7.0],
+  [-7.0, 1.4], [-7.0, -1.4], [-3.8, 0.0],
+  [-3.2, 2.3], [-0.6, 2.4], [1.8, 2.4],
+  [-2.8, -2.5], [-0.4, -2.5], [2.0, -2.5],
+  [3.8, 0.8], [3.8, -1.0], [5.6, 0.0], [5.6, -2.0],
+  [-3.6, 4.0], [-1.5, -4.4], [1.5, -4.4],
 ];
 // 12-08 로비 1.3배 확장
 const SPOTS: [number, number][] = SPOTS0.map(([x, z]) => [Math.round(x * 1.3 * 100) / 100, Math.round(z * 1.3 * 100) / 100]);
@@ -57,9 +59,25 @@ async function state(db: any, now: number): Promise<State> {
   return s;
 }
 
-async function spawn(db: any, s: State, now: number) {
-  const [x, z] = SPOTS[randomInt(0, SPOTS.length)];
-  const gift: Gift = { id: `gift_${now}_${randomInt(1000, 9999)}`, x: x + rand(-0.3, 0.3), z: z + rand(-0.3, 0.3), spawnAt: now, expiresAt: now + LIFE_MS };
+async function spawn(db: any, s: State, now: number, forceRelocate = false) {
+  const prev = s.active;
+  const candidates = prev
+    ? SPOTS.filter(([sx, sz]) => Math.hypot(sx - prev.x, sz - prev.z) >= 2.0)
+    : SPOTS;
+  const pool = candidates.length ? candidates : SPOTS;
+  const [x, z] = pool[randomInt(0, pool.length)];
+  const gift: Gift = { id: `gift_${now}_${randomInt(1000, 9999)}`, x: x + rand(-0.25, 0.25), z: z + rand(-0.25, 0.25), spawnAt: now, expiresAt: now + LIFE_MS };
+  if (forceRelocate) {
+    await db.collection('lobby_events').updateOne(
+      { _id: 'treasure' },
+      { $set: { active: gift }, ...(prev ? {} : { $inc: { count: 1 } }) }
+    );
+    s.active = gift;
+    if (!prev) s.count++;
+    addLobbyChat('🎁', prev ? '관리자가 선물상자 위치를 새로 옮겼어요! 로비에서 찾아보세요 🎁' : '로비 어딘가에 선물상자가 떨어졌어요! 먼저 줍는 사람이 가챠권을 받아요 🎁', now, true);
+    await recordGachaLog(db, { type: 'treasure_spawn' as any, member: 'ADMIN', message: `🎁 [로비 선물] ${kstHm(now)} 관리자가 선물상자를 ${prev ? '재배치' : '드랍'}했습니다`, meta: { id: gift.id, x: gift.x, z: gift.z }, createdAt: now }).catch(() => {});
+    return;
+  }
   const r = await db.collection('lobby_events').updateOne({ _id: 'treasure', active: null }, { $set: { active: gift }, $inc: { count: 1 } });
   if (r.modifiedCount) {
     s.active = gift;
@@ -87,10 +105,11 @@ export async function POST(request: NextRequest) {
   const db = await getDatabase();
   if (!db) return jsonNoStore({ success: false }, 500);
   const now = Date.now();
-  if (body?.action === 'spawn') {
+  if (body?.action === 'spawn' || body?.action === 'relocate') {
     if (!isAdminAuthorized(request, body)) return jsonNoStore({ success: false, message: '관리자만 할 수 있어요.' }, 401);
     const s = await state(db, now);
-    if (!s.active) await spawn(db, { ...s, active: null }, now);
+    const force = body?.action === 'relocate' || Boolean(body?.force);
+    if (force || !s.active) await spawn(db, s, now, force);
     return jsonNoStore({ success: true, ...pub(await state(db, now)) });
   }
   const auth = arcadeAuth(request, body);

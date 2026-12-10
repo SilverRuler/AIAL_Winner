@@ -59,7 +59,7 @@ const worth = (id: number) => {
   return 4;
 };
 
-export type Ev = { who: 0 | 1; kind: 'play' | 'flip' | 'take' | 'steal' | 'jjok' | 'ppuk' | 'ddadak' | 'sweep' | 'eatppuk' | 'go' | 'stop' | 'shake'; cards?: number[]; n?: number };
+export type Ev = { who: 0 | 1; kind: 'play' | 'flip' | 'take' | 'steal' | 'jjok' | 'ppuk' | 'ddadak' | 'sweep' | 'eatppuk' | 'bomb' | 'pass' | 'go' | 'stop' | 'shake'; cards?: number[]; n?: number };
 export type Result = { winner: 0 | 1 | null; points: number; base: number; mult: string[]; goBy: number };
 export type Game = {
   hands: [number[], number[]];
@@ -69,6 +69,10 @@ export type Game = {
   go: [number, number];
   /** 흔들기 (처음 손패에 같은 달 3장을 보여 주면 이겼을 때 ×2) */
   shake: [boolean, boolean];
+  /** 폭탄 사용 횟수 (손패 3장 + 바닥 1장 한꺼번에 4장 먹기 → 승리 시 2^n배) */
+  bomb: [number, number];
+  /** 폭탄 사용으로 생긴 패스 횟수 (폭탄 1회당 +2회, 손패 없이 더미만 뒤집기) */
+  passTokens: [number, number];
   goScore: [number, number];
   turn: 0 | 1;
   phase: 'play' | 'gostop' | 'over';
@@ -101,6 +105,8 @@ export function newGame(): Game {
       caps: [[], []],
       go: [0, 0],
       shake: [false, false],
+      bomb: [0, 0],
+      passTokens: [0, 0],
       goScore: [0, 0],
       turn: 0,
       phase: 'play',
@@ -144,35 +150,93 @@ function resolve(g: Game, who: 0 | 1, c: number, pick: number | undefined, take:
   return 0;
 }
 
-/** who 가 손패 card 를 낸다 (pick: 바닥에 같은 달 2장일 때 고를 카드) */
-export function play(g: Game, who: 0 | 1, card: number, pick?: number): string | null {
+/** 손패 3장 + 바닥 1장(이상)으로 폭탄 가능한 달 목록 */
+export function bombMonths(hand: number[], floor: number[]): number[] {
+  const hc: Record<number, number> = {};
+  const fc: Record<number, number> = {};
+  for (const x of hand) hc[monthOf(x)] = (hc[monthOf(x)] || 0) + 1;
+  for (const x of floor) fc[monthOf(x)] = (fc[monthOf(x)] || 0) + 1;
+  return Object.keys(hc)
+    .map(Number)
+    .filter((m) => hc[m] >= 3 && (fc[m] || 0) >= 1);
+}
+
+/** who 가 손패 card 를 낸다 (pick: 바닥에 같은 달 2장일 때 고를 카드, isBomb: 폭탄 사용 여부) */
+export function play(g: Game, who: 0 | 1, card: number, pick?: number, isBomb = false): string | null {
   if (g.phase !== 'play' || g.turn !== who) return '지금은 낼 수 없어요.';
   const hi = g.hands[who].indexOf(card);
   if (hi < 0) return '손에 없는 패예요.';
-  g.hands[who].splice(hi, 1);
-  g.events.push({ who, kind: 'play', cards: [card] });
-  const flip = g.pile.pop();
+  const targetMonth = monthOf(card);
+  const canDoBomb = isBomb && bombMonths(g.hands[who], g.floor).includes(targetMonth);
   const take: number[] = [];
   let steals = 0;
-  const mm = g.floor.filter((x) => monthOf(x) === monthOf(card));
-  if (flip !== undefined) g.events.push({ who, kind: 'flip', cards: [flip] });
-  if (flip !== undefined && monthOf(flip) === monthOf(card) && mm.length < 3) {
-    if (mm.length === 0) {
-      take.push(card, flip);
-      steals++;
-      g.events.push({ who, kind: 'jjok' });
-    } else if (mm.length === 1) {
-      g.floor.push(card, flip); // 뻑 — 3장이 바닥에 남는다
-      g.events.push({ who, kind: 'ppuk' });
-    } else {
-      take.push(card, flip, ...mm);
-      g.floor = g.floor.filter((x) => !mm.includes(x));
-      steals++;
-      g.events.push({ who, kind: 'ddadak' });
+
+  if (canDoBomb) {
+    const handSame = g.hands[who].filter((x) => monthOf(x) === targetMonth);
+    const floorSame = g.floor.filter((x) => monthOf(x) === targetMonth);
+    g.hands[who] = g.hands[who].filter((x) => monthOf(x) !== targetMonth);
+    g.floor = g.floor.filter((x) => monthOf(x) !== targetMonth);
+    take.push(...handSame, ...floorSame);
+    g.bomb[who]++;
+    g.passTokens[who] += 2;
+    steals++;
+    g.events.push({ who, kind: 'bomb', cards: [...handSame, ...floorSame] });
+    const flip = g.pile.pop();
+    if (flip !== undefined) {
+      g.events.push({ who, kind: 'flip', cards: [flip] });
+      steals += resolve(g, who, flip, undefined, take);
     }
   } else {
-    steals += resolve(g, who, card, pick, take);
-    if (flip !== undefined) steals += resolve(g, who, flip, undefined, take);
+    g.hands[who].splice(hi, 1);
+    g.events.push({ who, kind: 'play', cards: [card] });
+    const flip = g.pile.pop();
+    const mm = g.floor.filter((x) => monthOf(x) === monthOf(card));
+    if (flip !== undefined) g.events.push({ who, kind: 'flip', cards: [flip] });
+    if (flip !== undefined && monthOf(flip) === monthOf(card) && mm.length < 3) {
+      if (mm.length === 0) {
+        take.push(card, flip);
+        steals++;
+        g.events.push({ who, kind: 'jjok' });
+      } else if (mm.length === 1) {
+        g.floor.push(card, flip); // 뻑 — 3장이 바닥에 남는다
+        g.events.push({ who, kind: 'ppuk' });
+      } else {
+        take.push(card, flip, ...mm);
+        g.floor = g.floor.filter((x) => !mm.includes(x));
+        steals++;
+        g.events.push({ who, kind: 'ddadak' });
+      }
+    } else {
+      steals += resolve(g, who, card, pick, take);
+      if (flip !== undefined) steals += resolve(g, who, flip, undefined, take);
+    }
+  }
+  if (take.length) {
+    g.caps[who].push(...take);
+    g.events.push({ who, kind: 'take', cards: take });
+  }
+  if (take.length && g.floor.length === 0 && g.pile.length > 0) {
+    steals++;
+    g.events.push({ who, kind: 'sweep' });
+  }
+  for (let i = 0; i < steals; i++) stealPi(g, who);
+  g.turns++;
+  afterTurn(g, who);
+  return null;
+}
+
+/** 폭탄 사용으로 생긴 패스권으로 손패를 내지 않고 더미만 뒤집기 */
+export function passTurn(g: Game, who: 0 | 1): string | null {
+  if (g.phase !== 'play' || g.turn !== who) return '지금은 패스할 수 없어요.';
+  if ((g.passTokens?.[who] || 0) <= 0) return '사용할 수 있는 폭탄 패스가 없어요.';
+  g.passTokens[who]--;
+  g.events.push({ who, kind: 'pass' });
+  const take: number[] = [];
+  let steals = 0;
+  const flip = g.pile.pop();
+  if (flip !== undefined) {
+    g.events.push({ who, kind: 'flip', cards: [flip] });
+    steals += resolve(g, who, flip, undefined, take);
   }
   if (take.length) {
     g.caps[who].push(...take);
@@ -190,9 +254,10 @@ export function play(g: Game, who: 0 | 1, card: number, pick?: number): string |
 
 function afterTurn(g: Game, who: 0 | 1) {
   const s = scoreOf(g.caps[who]).total;
-  const last = g.hands[0].length === 0 && g.hands[1].length === 0;
+  const noMoves = (w: 0 | 1) => g.hands[w].length === 0 && (g.passTokens?.[w] || 0) === 0;
+  const last = (noMoves(0) && noMoves(1)) || g.pile.length === 0;
   if (s >= 7 && s > g.goScore[who]) {
-    if (g.hands[who].length === 0 || last) return finish(g, who);
+    if (noMoves(who) || last) return finish(g, who);
     g.phase = 'gostop';
     return;
   }
@@ -232,6 +297,7 @@ function finish(g: Game, winner: 0 | 1 | null) {
   if (me.gwang > 0 && op.nGwang === 0) (pts *= 2), mult.push('광박');
   if (me.nYeol >= 7) (pts *= 2), mult.push('멍박');
   if (g.shake[winner]) (pts *= 2), mult.push('흔들기');
+  if ((g.bomb?.[winner] || 0) > 0) (pts *= 2 ** g.bomb[winner]), mult.push(g.bomb[winner] > 1 ? `폭탄×${2 ** g.bomb[winner]}` : '폭탄');
   if (g.go[1 - winner] > 0) mult.push('고박');
   g.result = { winner, points: pts, base: me.total, mult, goBy: n };
 }
@@ -247,6 +313,16 @@ export function aiTurn(g: Game) {
   }
   if (g.phase !== 'play' || g.turn !== 1) return;
   const hand = g.hands[1];
+  const bms = bombMonths(hand, g.floor);
+  if (bms.length > 0) {
+    const card = hand.find((c) => monthOf(c) === bms[0])!;
+    play(g, 1, card, undefined, true);
+    return;
+  }
+  if (hand.length === 0 && (g.passTokens?.[1] || 0) > 0) {
+    passTurn(g, 1);
+    return;
+  }
   let bestCard = hand[0], bestVal = -Infinity, bestPick: number | undefined;
   for (const c of hand) {
     const m = g.floor.filter((x) => monthOf(x) === monthOf(c));
@@ -286,6 +362,9 @@ export function view(g: Game) {
     score: [s0, s1],
     go: g.go,
     shake: g.shake,
+    bomb: g.bomb || [0, 0],
+    passTokens: g.passTokens || [0, 0],
+    bombMonths: bombMonths(g.hands[0], g.floor),
     turn: g.turn,
     phase: g.phase,
     result: g.result,

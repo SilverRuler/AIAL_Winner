@@ -32,6 +32,7 @@ const GAME_QUOTAS: Record<string, { type: string; label: string; limit: number }
     { type: "medal_buy", label: "메달 구매(가챠권)", limit: 3 },
     { type: "medal_prize", label: "상품 당첨", limit: 8 },
   ],
+  ladder: [{ type: "ladder_bets", label: "가챠권 사다리", limit: 10 }],
 };
 
 export async function POST(request: NextRequest) {

@@ -2,7 +2,13 @@ import { NextRequest } from 'next/server';
 import { randomBytes } from 'crypto';
 import { getDatabase } from '@/lib/mongodb';
 import { announce, arcadeAuth, arcadeSuspended, jsonNoStore } from '@/lib/arcade';
-import { getAllMemberTicketBalances, recordGachaLog } from '@/lib/gachaServer';
+import {
+  getAllMemberTicketBalances,
+  getGachaMachineOps,
+  getLatestScheduledCheckpoint,
+  isAdminAuthorized,
+  recordGachaLog,
+} from '@/lib/gachaServer';
 import type { GachaWinRecord } from '@/types/gacha';
 
 /**
@@ -42,24 +48,65 @@ async function finishTimeout(now: number) {
   for (const [k, r] of rounds) if (r.t0 + MAX_MS + 30_000 < now) rounds.delete(k);
 }
 
+type BigDollState = { _id: string; soldOut: boolean; wonBy: string | null; wonAt: number | null; lastAutoResetSlot: string | null; lastAutoResetAt: number };
+
+async function getBigDollState(db: any, D: DollCfg, now: number): Promise<BigDollState> {
+  const col = db.collection('gacha_settings');
+  const docId = `bigdoll_state_${D.key}`;
+  const latestCp = getLatestScheduledCheckpoint(now);
+  let doc = (await col.findOne({ _id: docId })) as BigDollState | null;
+  if (!doc) {
+    doc = { _id: docId, soldOut: false, wonBy: null, wonAt: null, lastAutoResetSlot: latestCp.key, lastAutoResetAt: now };
+    await col.updateOne({ _id: docId }, { $setOnInsert: doc }, { upsert: true });
+    return doc;
+  }
+  const ops = await getGachaMachineOps(db);
+  const lastHandled = Number(doc.lastAutoResetAt) || 0;
+  if (!ops.suspended && doc.lastAutoResetSlot !== latestCp.key && latestCp.timestampMs > lastHandled) {
+    const wasSoldOut = Boolean(doc.soldOut);
+    await col.updateOne(
+      { _id: docId },
+      { $set: { soldOut: false, wonBy: null, wonAt: null, lastAutoResetSlot: latestCp.key, lastAutoResetAt: now } }
+    );
+    if (wasSoldOut) {
+      await recordGachaLog(db, {
+        type: 'auto_reset',
+        member: 'SYSTEM',
+        message: `⏰ 정기 스케줄(${latestCp.label})로 [${D.name}]이(가) 자동 리필되었습니다!`,
+        meta: { doll: D.doll, key: D.key, checkpoint: latestCp.key },
+        createdAt: now,
+      }).catch(() => {});
+    }
+    return { ...doc, soldOut: false, wonBy: null, wonAt: null, lastAutoResetSlot: latestCp.key, lastAutoResetAt: now };
+  }
+  return doc;
+}
+
 export async function GET(request: NextRequest) {
   const D = dollOf(request.nextUrl.searchParams.get('doll'));
   const db = await getDatabase();
   if (!db) return jsonNoStore({ success: false, message: '데이터베이스 연결 실패' }, 500);
-  const recent = await db
-    .collection('gacha_logs')
-    .find({ type: D.key as any })
-    .sort({ createdAt: -1 })
-    .limit(10)
-    .project({ _id: 0, member: 1, createdAt: 1, 'meta.cents': 1, 'meta.won': 1 })
-    .toArray()
-    .catch(() => []);
+  const now = Date.now();
+  const [st, recent] = await Promise.all([
+    getBigDollState(db, D, now),
+    db
+      .collection('gacha_logs')
+      .find({ type: D.key as any })
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .project({ _id: 0, member: 1, createdAt: 1, 'meta.cents': 1, 'meta.won': 1 })
+      .toArray()
+      .catch(() => []),
+  ]);
   return jsonNoStore({
     success: true,
     cost: COST,
     reward: REWARD_SOL,
     halfMs: D.halfMs,
     maxMs: MAX_MS,
+    soldOut: Boolean(st.soldOut),
+    wonBy: st.wonBy || null,
+    wonAt: st.wonAt || null,
     recent: recent.map((r: any) => ({ member: r.member, at: r.createdAt, cents: r.meta?.cents ?? null, won: !!r.meta?.won })),
   });
 }
@@ -67,9 +114,6 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
-    const auth = arcadeAuth(request, body);
-    if (!auth.ok) return auth.res;
-    const member = auth.member;
     const db = await getDatabase();
     if (!db) return jsonNoStore({ success: false, message: '데이터베이스 연결 실패' }, 500);
     const now = Date.now();
@@ -78,10 +122,37 @@ export async function POST(request: NextRequest) {
     const D = dollOf(body?.doll);
     const H = D.halfMs;
 
+    if (action === 'admin_refill') {
+      if (!isAdminAuthorized(request, body)) {
+        return jsonNoStore({ success: false, message: '관리자만 리필할 수 있어요.' }, 401);
+      }
+      await db.collection('gacha_settings').updateOne(
+        { _id: `bigdoll_state_${D.key}` as any },
+        { $set: { soldOut: false, wonBy: null, wonAt: null, lastAutoResetAt: now } },
+        { upsert: true }
+      );
+      await recordGachaLog(db, {
+        type: 'admin_refill',
+        member: 'ADMIN',
+        message: `📦 운영자가 [${D.name}] 상품을 리필했습니다!`,
+        meta: { doll: D.doll, key: D.key },
+        createdAt: now,
+      });
+      return jsonNoStore({ success: true, soldOut: false, message: `${D.name} 리필 완료!` });
+    }
+
+    const auth = arcadeAuth(request, body);
+    if (!auth.ok) return auth.res;
+    const member = auth.member;
+
     if (action === 'start') {
       if (await arcadeSuspended(db, D.key as any)) return jsonNoStore({ success: false, suspended: true, message: `${D.name}은 지금 점검 중이에요.` }, 503);
       for (const r of rounds.values())
         if (r.member === member && r.doll.key === D.key && now - r.t0 < MAX_MS) return jsonNoStore({ success: true, resumed: true, roundId: r.id, t0: r.t0, now, halfMs: H, maxMs: MAX_MS });
+      const st = await getBigDollState(db, D, now);
+      if (st.soldOut) {
+        return jsonNoStore({ success: false, soldOut: true, message: `📦 ${D.name}은(는) 품절입니다! 관리자 리필 또는 정기 리필(10:30/14:00/23:00)을 기다려주세요.` }, 409);
+      }
       const t = await db.collection('gacha_tickets').findOneAndUpdate(
         { _id: member as any, tickets: { $gte: COST } },
         { $inc: { tickets: -COST, totalPlayed: 1 }, $set: { updatedAt: now } },
@@ -124,6 +195,11 @@ export async function POST(request: NextRequest) {
           createdAt: now,
         } as GachaWinRecord;
         await db.collection('gacha_wins').insertOne({ ...winRecord, _id: winRecord.id as any });
+        await db.collection('gacha_settings').updateOne(
+          { _id: `bigdoll_state_${RD.key}` as any },
+          { $set: { soldOut: true, wonBy: member, wonAt: now } },
+          { upsert: true }
+        );
       }
       await recordGachaLog(db, {
         type: RD.key,
@@ -141,7 +217,7 @@ export async function POST(request: NextRequest) {
           `🧸 ${member}님이 ${RD.name}에서 ${shown}초에 멈춰 문을 열었어요! (+${REWARD_SOL} SOL)`
         ).catch(() => {});
       }
-      return jsonNoStore({ success: true, won, cents, t: Math.round(t), rewardAmount: won ? REWARD_SOL : 0, winRecord, ticketsByMember: await getAllMemberTicketBalances(db) });
+      return jsonNoStore({ success: true, won, soldOut: won, wonBy: won ? member : null, cents, t: Math.round(t), rewardAmount: won ? REWARD_SOL : 0, winRecord, ticketsByMember: await getAllMemberTicketBalances(db) });
     }
     return jsonNoStore({ success: false, message: '알 수 없는 요청입니다.' }, 400);
   } catch (e: any) {

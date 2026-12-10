@@ -21,6 +21,7 @@ export async function GET(request: NextRequest) {
   if (member) q.member = member;
   const game = sp.get('game');
   if (game === 'crane') q.game = { $exists: false };
+  else if (game === 'holdem') q.game = { $in: ['holdem', 'holdem_table'] };
   else if (game) q.game = game;
   const col = db.collection('gacha_plays');
   const [total, rows] = await Promise.all([

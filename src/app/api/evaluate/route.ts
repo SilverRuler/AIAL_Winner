@@ -471,6 +471,17 @@ async function evaluateSingleMeal(
       ? `참가자: ${member}\n출품 메뉴(제목): ${tDesc}\n코멘트: ${cDesc}\n제출된 식사 사진 총 ${rawImageUrls.length}장을 모두 함께 직접 시각적으로 관찰하여 종합 미식 평가와 점수를 매겨주세요.`
       : `참가자: ${member}\n출품 메뉴(제목): ${tDesc}\n코멘트: ${cDesc}\n제출된 식사 사진을 직접 시각적으로 관찰하여 미식 평가와 점수를 매겨주세요.`;
 
+  const isTwoPhotos = rawImageUrls.length >= 2;
+  const applyTwoPhotoBonus = (res: SingleEvalResult): SingleEvalResult => {
+    if (!isTwoPhotos || res.score <= 0) return res;
+    const boosted = Math.min(100, res.score + 3);
+    const updatedReview =
+      boosted !== res.score
+        ? res.review.replace(new RegExp(`${res.score}점`, 'g'), `${boosted}점`)
+        : res.review;
+    return { score: boosted, review: updatedReview };
+  };
+
   // 1순위 & 2순위: NVIDIA NIM Vision 모델 호출
   if (NVIDIA_API_KEY) {
     const imageBase64List: string[] = [];
@@ -541,9 +552,10 @@ async function evaluateSingleMeal(
       }
     }
     if (tier1Res) {
+      const b = applyTwoPhotoBonus(tier1Res);
       return {
-        score: tier1Res.score,
-        review: appendModelTag(tier1Res.review, NIM_MODEL_1),
+        score: b.score,
+        review: appendModelTag(b.review, NIM_MODEL_1),
       };
     }
 
@@ -551,9 +563,10 @@ async function evaluateSingleMeal(
     console.warn(`[Single Meal Eval] 1st NIM (${NIM_MODEL_1}) failed for ${member}. Trying 2nd NIM (${NIM_MODEL_2})...`);
     const tier2Res = await callNimVision(NIM_MODEL_2, nimSystemPrompt, contentList, member);
     if (tier2Res) {
+      const b = applyTwoPhotoBonus(tier2Res);
       return {
-        score: tier2Res.score,
-        review: appendModelTag(tier2Res.review, NIM_MODEL_2),
+        score: b.score,
+        review: appendModelTag(b.review, NIM_MODEL_2),
       };
     }
 
@@ -561,9 +574,10 @@ async function evaluateSingleMeal(
     console.warn(`[Single Meal Eval] 2nd NIM (${NIM_MODEL_2}) failed for ${member}. Trying 3rd NIM (${NIM_MODEL_3})...`);
     const tier3Res = await callNimVision(NIM_MODEL_3, nimSystemPrompt, contentList, member);
     if (tier3Res) {
+      const b = applyTwoPhotoBonus(tier3Res);
       return {
-        score: tier3Res.score,
-        review: appendModelTag(tier3Res.review, NIM_MODEL_3),
+        score: b.score,
+        review: appendModelTag(b.review, NIM_MODEL_3),
       };
     }
 
@@ -571,9 +585,10 @@ async function evaluateSingleMeal(
     console.warn(`[Single Meal Eval] 3rd NIM (${NIM_MODEL_3}) failed for ${member}. Trying 4th NIM (${NIM_MODEL_4})...`);
     const tier4Res = await callNimVision(NIM_MODEL_4, nimSystemPrompt, contentList, member);
     if (tier4Res) {
+      const b = applyTwoPhotoBonus(tier4Res);
       return {
-        score: tier4Res.score,
-        review: appendModelTag(tier4Res.review, NIM_MODEL_4),
+        score: b.score,
+        review: appendModelTag(b.review, NIM_MODEL_4),
       };
     }
   }

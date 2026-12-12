@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import https from 'node:https';
 import { getDatabase } from '@/lib/mongodb';
+import { evaluateSingleMeal } from '@/lib/mealEvaluator';
+import { MealEntry } from '@/types/meal';
 import { GachaBoxItem } from '@/types/gacha';
 import {
   createSingleMachineItems,
@@ -128,6 +130,120 @@ export async function POST(request: NextRequest) {
     const normalized = rawText.replace(/^\/+/, '').replace(/\s+/g, '');
     const replyToId = typeof msg.message_id === 'number' ? msg.message_id : undefined;
 
+    // 0) 식사배틀 Kimi 3.1 수동 재평가 명령: "재평가 261212 점심 삼성킴" (쉼표 구분 다중 또는 전체/all)
+    const reEvalMatch = rawText.match(/^\/?재평가\s+(\d{6}|\d{8}|\d{4}-\d{2}-\d{2})\s+(아침|점심|저녁)\s+(.+)$/);
+    if (reEvalMatch) {
+      const rawD = reEvalMatch[1];
+      const targetDate =
+        rawD.length === 6
+          ? `20${rawD.slice(0, 2)}-${rawD.slice(2, 4)}-${rawD.slice(4, 6)}`
+          : rawD.length === 8
+          ? `${rawD.slice(0, 4)}-${rawD.slice(4, 6)}-${rawD.slice(6, 8)}`
+          : rawD;
+      const targetSlot = reEvalMatch[2] as '아침' | '점심' | '저녁';
+      const whoRaw = reEvalMatch[3].trim();
+
+      const db = await getDatabase();
+      if (!db) {
+        return buildWebhookReply(senderChatId, '❌ DB 연결에 실패했습니다.', replyToId);
+      }
+      const entries = (await db
+        .collection('meals')
+        .find({ date: targetDate, slot: targetSlot })
+        .toArray()) as unknown as (MealEntry & { _id: any })[];
+
+      if (!entries.length) {
+        return buildWebhookReply(
+          senderChatId,
+          `❌ <b>${targetDate} ${targetSlot}</b>에 등록된 식사가 없습니다.`,
+          replyToId
+        );
+      }
+
+      const isAll = whoRaw.toLowerCase() === 'all' || whoRaw === '전체';
+      const wanted = isAll
+        ? null
+        : new Set(
+            whoRaw
+              .split(/[,\s]+/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+          );
+      const targets = isAll ? entries : entries.filter((e) => wanted!.has(e.member));
+
+      if (!targets.length) {
+        const names = entries.map((e) => `${e.member}(${e.score ?? '미평가'}점)`).join(', ');
+        return buildWebhookReply(
+          senderChatId,
+          `❌ <b>${targetDate} ${targetSlot}</b>에서 <code>${whoRaw}</code> 기록을 찾지 못했습니다.\n현재 등록: ${names}`,
+          replyToId
+        );
+      }
+
+      const targetNames = targets.map((t) => t.member).join(', ');
+      void (async () => {
+        try {
+          const now = Date.now();
+          const lines: string[] = [];
+          for (const t of targets) {
+            const { score, review } = await evaluateSingleMeal(targetSlot, t, { kimiOnly: true });
+            await db.collection('meals').updateOne(
+              { _id: t._id },
+              { $set: { score, aiReview: review, evaluatedAt: now, updatedAt: now } }
+            );
+            lines.push(`• <b>${t.member}</b>: <b>${score}점</b>\n  <i>${review}</i>`);
+          }
+
+          // 우승자 재계산
+          const refreshed = (await db
+            .collection('meals')
+            .find({ date: targetDate, slot: targetSlot })
+            .toArray()) as unknown as (MealEntry & { _id: any })[];
+          const evaluated = refreshed.filter((e) => typeof e.score === 'number');
+          const maxScore = evaluated.length ? Math.max(...evaluated.map((e) => Number(e.score))) : -1;
+          const rankLines: string[] = [];
+          refreshed.sort((a, b) => (Number(b.score ?? -1) - Number(a.score ?? -1)));
+          for (const e of refreshed) {
+            const newWin = typeof e.score === 'number' && Number(e.score) === maxScore;
+            if (Boolean(e.isWinner) !== newWin) {
+              await db.collection('meals').updateOne(
+                { _id: e._id },
+                { $set: { isWinner: newWin, updatedAt: now } }
+              );
+            }
+            rankLines.push(`• ${e.member}: ${typeof e.score === 'number' ? `${e.score}점` : '미평가'}${newWin ? ' 👑 <b>WIN</b>' : ''}`);
+          }
+
+          if (token) {
+            await sendTelegramReply(
+              token,
+              senderChatId,
+              `✅ <b>${targetDate} ${targetSlot}</b> Kimi 3.1 재평가 완료\n\n` +
+                `${lines.join('\n\n')}\n\n` +
+                `<b>🏆 최종 순위 (최고 ${maxScore}점)</b>\n${rankLines.join('\n')}`,
+              replyToId
+            );
+          }
+        } catch (err: any) {
+          console.error('Telegram Kimi re-eval failed:', err);
+          if (token) {
+            await sendTelegramReply(
+              token,
+              senderChatId,
+              `❌ <b>${targetDate} ${targetSlot}</b> (${targetNames}) Kimi 3.1 재평가 실패:\n<code>${err?.message || '알 수 없는 오류'}</code>`,
+              replyToId
+            );
+          }
+        }
+      })();
+
+      return buildWebhookReply(
+        senderChatId,
+        `⏳ <b>${targetDate} ${targetSlot}</b> · <b>${targetNames}</b> Kimi 3.1 재평가를 시작합니다. 완료되면 결과를 바로 보내드릴게요.`,
+        replyToId
+      );
+    }
+
     // 1) 개별 가챠판 명령: "1번 리필", "1번 재정렬", "1번 정렬" (1~13번)
     const exactMatch = normalized.match(/^(\d{1,2})번(리필|재정렬|정렬)$/);
     const rawSlotNum = exactMatch ? Number(exactMatch[1]) : null;
@@ -236,6 +352,8 @@ export async function POST(request: NextRequest) {
           `• <code>전 기기 운영 재개</code> — 전 기기 점검중 해제 및 정상 운영 복귀\n` +
           `• <code>전 기기 상품 제거</code> — 1~${GACHA_TOTAL_SLOTS}번 모든 기기의 상품 일괄 제거\n` +
           `• <code>전 기기 상품 초기화</code> — 1~${GACHA_TOTAL_SLOTS}번 모든 기기를 새 상품·최초 정위치로 일괄 리셋 (재정렬+리필)\n\n` +
+          `<b>[5] 식사배틀 Kimi 3.1 재평가</b>\n` +
+          `• <code>재평가 261212 점심 삼성킴</code> — 해당 인원만 Kimi 3.1로 재평가 및 우승자 재적용 (쉼표 구분 다중·<code>전체</code> 가능)\n\n` +
           `<i>※ 자동 알림(식사 등록·댓글·리워드 신청)은 백그라운드 봇이 상시 발송합니다.</i>`,
         replyToId
       );

@@ -4,12 +4,10 @@ import { MealEntry } from '@/types/meal';
 
 export const maxDuration = 900; // 2026-12-04: Mistral 재시도(최대 3회 × 300초) 대기
 
-// NVIDIA NIM Vision Model (1순위 ~ 4순위)
+// NVIDIA NIM Vision Model (1순위 ~ 2순위) + 3순위 sr-combo
 const NIM_API_URL = process.env.NIM_API_URL || 'https://integrate.api.nvidia.com/v1/chat/completions';
-const NIM_MODEL_1 = process.env.NIM_MODEL || 'mistralai/mistral-large-4-1t-a52b';
+const NIM_MODEL_1 = process.env.NIM_MODEL || 'moonshotai/kimi-k3.1-pro';
 const NIM_MODEL_2 = process.env.NIM_MODEL_2 || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
-const NIM_MODEL_3 = process.env.NIM_MODEL_3 || 'nvidia/nemotron-3.5-bolt-e4b';
-const NIM_MODEL_4 = process.env.NIM_MODEL_4 || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning';
 const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY || '';
 
 // 5순위: LLM evaluation service (sr-combo on oci2 - fallback)
@@ -258,8 +256,8 @@ async function callNimVision(
 ): Promise<SingleEvalResult | null> {
   if (!NVIDIA_API_KEY) return null;
   const controller = new AbortController();
-  // 2026-12-04: Mistral(1순위)은 느리지만 가장 정확 → 최대 300초까지 기다림, 나머지 모델은 기존 55초
-  const timeoutId = setTimeout(() => controller.abort(), model === NIM_MODEL_1 ? 300000 : 55000);
+  const isKimi = model.toLowerCase().includes('kimi');
+  const timeoutId = setTimeout(() => controller.abort(), 120000);
   try {
     const requestPayload: Record<string, any> = {
       model,
@@ -268,7 +266,7 @@ async function callNimVision(
         { role: 'user', content: contentList },
       ],
       max_tokens: 4096,
-      stream: true,
+      stream: !isKimi,
       temperature: 0.5,
       top_p: 0.95,
     };
@@ -278,11 +276,27 @@ async function callNimVision(
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${NVIDIA_API_KEY}`,
-        Accept: 'text/event-stream',
+        Accept: isKimi ? 'application/json' : 'text/event-stream',
       },
       body: JSON.stringify(requestPayload),
       signal: controller.signal,
     });
+
+    if (isKimi && resp.ok) {
+      const jsonData = await resp.json().catch(() => null);
+      const fullContent = String(jsonData?.choices?.[0]?.message?.content || '').trim();
+      const start = fullContent.indexOf('{');
+      const end = fullContent.lastIndexOf('}');
+      if (start !== -1 && end !== -1) {
+        const parsed = JSON.parse(fullContent.substring(start, end + 1));
+        if (typeof parsed.score === 'number' && typeof parsed.review === 'string') {
+          let score = Math.max(0, Math.min(100, Math.round(parsed.score)));
+          if (score <= 30 && FAKE_FOOD_RE.test(parsed.review)) score = 0;
+          return { score, review: parsed.review.trim() };
+        }
+      }
+      return null;
+    }
 
     if (resp.ok && resp.body) {
       const reader = resp.body.getReader();
@@ -387,7 +401,7 @@ async function evaluateSingleMeal(
     const clampMdmScore = (s: number) => Math.max(1, Math.min(50, Math.round(s)));
 
     if (NVIDIA_API_KEY) {
-      for (const model of [NIM_MODEL_1, NIM_MODEL_2, NIM_MODEL_3, NIM_MODEL_4]) {
+      for (const model of [NIM_MODEL_1, NIM_MODEL_2]) {
         const res = await callNimVision(model, mdmSystemPrompt, textOnlyContent, member);
         if (res) {
           return {
@@ -541,14 +555,13 @@ async function evaluateSingleMeal(
       contentList.push({ type: 'image_url', image_url: { url: b64 } });
     }
 
-    // 1순위: NIM Mistral Large (mistralai/mistral-large-4-1t-a52b)
-    // 2026-12-04: Mistral 은 느리고 가끔 에러가 나지만 음식 판단이 가장 정확 → 최대 3회까지 재시도
+    // 1순위: NIM Kimi 3.1 (moonshotai/kimi-k3.1-pro)
     let tier1Res: SingleEvalResult | null = null;
-    for (let attempt = 1; attempt <= 3 && !tier1Res; attempt++) {
+    for (let attempt = 1; attempt <= 2 && !tier1Res; attempt++) {
       tier1Res = await callNimVision(NIM_MODEL_1, nimSystemPrompt, contentList, member);
-      if (!tier1Res && attempt < 3) {
-        console.warn(`[Single Meal Eval] ${NIM_MODEL_1} attempt ${attempt} failed for ${member}. Retrying in 20s...`);
-        await new Promise((r) => setTimeout(r, 20000));
+      if (!tier1Res && attempt < 2) {
+        console.warn(`[Single Meal Eval] ${NIM_MODEL_1} attempt ${attempt} failed for ${member}. Retrying in 5s...`);
+        await new Promise((r) => setTimeout(r, 5000));
       }
     }
     if (tier1Res) {
@@ -569,31 +582,9 @@ async function evaluateSingleMeal(
         review: appendModelTag(b.review, NIM_MODEL_2),
       };
     }
-
-    // 3순위: NIM Nemotron 3.5 Bolt E4B (nvidia/nemotron-3.5-bolt-e4b - 초고속 비전 모델)
-    console.warn(`[Single Meal Eval] 2nd NIM (${NIM_MODEL_2}) failed for ${member}. Trying 3rd NIM (${NIM_MODEL_3})...`);
-    const tier3Res = await callNimVision(NIM_MODEL_3, nimSystemPrompt, contentList, member);
-    if (tier3Res) {
-      const b = applyTwoPhotoBonus(tier3Res);
-      return {
-        score: b.score,
-        review: appendModelTag(b.review, NIM_MODEL_3),
-      };
-    }
-
-    // 4순위: NIM Nemotron Omni Reasoning (nvidia/nemotron-3-nano-omni-30b-a3b-reasoning)
-    console.warn(`[Single Meal Eval] 3rd NIM (${NIM_MODEL_3}) failed for ${member}. Trying 4th NIM (${NIM_MODEL_4})...`);
-    const tier4Res = await callNimVision(NIM_MODEL_4, nimSystemPrompt, contentList, member);
-    if (tier4Res) {
-      const b = applyTwoPhotoBonus(tier4Res);
-      return {
-        score: b.score,
-        review: appendModelTag(b.review, NIM_MODEL_4),
-      };
-    }
   }
 
-  // 5순위: sr-combo LLM 텍스트 기반 평가 Fallback
+  // 3순위: sr-combo LLM 텍스트 기반 평가 Fallback
   try {
     const systemPrompt = `당신은 세계 최고 권위의 미식 평가단이자 'AIAL 식사 배틀'의 AI 심사위원입니다.
 각 참가자가 제출한 ${slot} 식사 사진의 제목(메뉴명)과 코멘트를 참고하여(없거나 비어있을 수도 있음) 전문적이고 감각적인 미식 총평과 맛 점수를 부여합니다.

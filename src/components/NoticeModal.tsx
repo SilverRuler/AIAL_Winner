@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { X, Bell, Wallet, Gift, Trophy, ShieldAlert, Camera } from 'lucide-react';
+import { X, Bell, Wallet, Gift, Trophy, ShieldAlert, Camera, Sparkles } from 'lucide-react';
 
 interface NoticeModalProps {
   isOpen: boolean;
@@ -63,6 +63,19 @@ export const NoticeModal: React.FC<NoticeModalProps> = ({ isOpen, onClose }) => 
             </div>
             <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed font-medium">
               한 게시물당 식사 사진을 <strong className="text-cyan-300">최대 2장</strong>까지 동시에 올릴 수 있습니다. (1장만 등록도 가능) · AI 심사위원이 <strong className="text-white">2장의 사진을 모두 함께</strong> 보고 종합 평가합니다.
+            </p>
+          </div>
+          {/* 시즌2 새로운 평가 모델 도입 */}
+          <div className="bg-slate-950/90 rounded-2xl border border-violet-400/50 px-4 py-3.5 shadow-[0_0_20px_rgba(167,139,250,0.1)]">
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-violet-400/15 text-violet-200 border border-violet-400/50 shrink-0">
+                <Sparkles className="w-3 h-3" />
+                시즌2 새로운 평가 모델 도입
+              </span>
+              <span className="text-xs sm:text-sm font-black text-white">Kimi 3.1 심사위원 적용</span>
+            </div>
+            <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed font-medium">
+              식사배틀 시즌2부터 새로운 비전 AI 모델 <strong className="text-violet-300">Kimi 3.1 (moonshotai/kimi-k3.1-pro)</strong>을 도입해 음식의 디테일과 구성을 더욱 정밀하게 평가합니다.
             </p>
           </div>
           <div className="bg-slate-950/80 rounded-xl border border-amber-500/40 overflow-hidden">

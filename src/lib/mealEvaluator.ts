@@ -3,8 +3,9 @@ import { MealEntry } from '@/types/meal';
 
 
 // NVIDIA NIM Vision Model (1순위 ~ 2순위) + 3순위 sr-combo
+const KIMI_MODEL = 'moonshotai/kimi-k3.1-pro';
 const NIM_API_URL = process.env.NIM_API_URL || 'https://integrate.api.nvidia.com/v1/chat/completions';
-const NIM_MODEL_1 = process.env.NIM_MODEL || 'moonshotai/kimi-k3.1-pro';
+const NIM_MODEL_1 = process.env.NIM_MODEL || KIMI_MODEL;
 const NIM_MODEL_2 = process.env.NIM_MODEL_2 || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
 const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY || '';
 
@@ -189,7 +190,8 @@ export async function evaluateSingleMeal(
     const clampMdmScore = (s: number) => Math.max(1, Math.min(50, Math.round(s)));
 
     if (NVIDIA_API_KEY) {
-      for (const model of [NIM_MODEL_1, NIM_MODEL_2]) {
+      const mdmModels = opts?.kimiOnly ? [KIMI_MODEL] : [NIM_MODEL_1, NIM_MODEL_2];
+      for (const model of mdmModels) {
         const res = await callNimVision(model, mdmSystemPrompt, textOnlyContent, member);
         if (res) {
           return {
@@ -198,6 +200,10 @@ export async function evaluateSingleMeal(
           };
         }
       }
+    }
+
+    if (opts?.kimiOnly) {
+      throw new Error(`${member}님의 Kimi 3.1 평가에 실패했습니다.`);
     }
 
     try {
@@ -344,11 +350,12 @@ export async function evaluateSingleMeal(
     }
 
     // 1순위: NIM Kimi 3.1 (moonshotai/kimi-k3.1-pro)
+    const primaryModel = opts?.kimiOnly ? KIMI_MODEL : NIM_MODEL_1;
     let tier1Res: SingleEvalResult | null = null;
     for (let attempt = 1; attempt <= 2 && !tier1Res; attempt++) {
-      tier1Res = await callNimVision(NIM_MODEL_1, nimSystemPrompt, contentList, member);
+      tier1Res = await callNimVision(primaryModel, nimSystemPrompt, contentList, member);
       if (!tier1Res && attempt < 2) {
-        console.warn(`[Single Meal Eval] ${NIM_MODEL_1} attempt ${attempt} failed for ${member}. Retrying in 5s...`);
+        console.warn(`[Single Meal Eval] ${primaryModel} attempt ${attempt} failed for ${member}. Retrying in 5s...`);
         await new Promise((r) => setTimeout(r, 5000));
       }
     }
@@ -356,7 +363,7 @@ export async function evaluateSingleMeal(
       const b = applyTwoPhotoBonus(tier1Res);
       return {
         score: b.score,
-        review: appendModelTag(b.review, NIM_MODEL_1),
+        review: appendModelTag(b.review, primaryModel),
       };
     }
 

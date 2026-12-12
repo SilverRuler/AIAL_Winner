@@ -2387,15 +2387,15 @@ export const RewardModal: React.FC<RewardModalProps> = ({
           </div>
 
           <div className="flex items-center space-x-2">
-            {/* 닫기 버튼 왼쪽에 리워드 신청하기 버튼 배치 */}
+            {/* 닫기 버튼 왼쪽에 리워드 신청하기 버튼 배치 (현재 준비중 비활성화) */}
             <button
               type="button"
-              onClick={handleOpenApplyFlow}
-              className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-500 hover:from-purple-500 hover:to-cyan-400 text-white font-black text-xs shadow-md shadow-purple-600/30 transition-all flex items-center gap-1.5 cursor-pointer"
-              title="리워드 퀴즈 풀고 온체인 리워드 신청하기"
+              disabled
+              className="px-3.5 py-1.5 rounded-xl bg-slate-700 text-slate-400 font-black text-xs border border-slate-600/60 flex items-center gap-1.5 cursor-not-allowed opacity-75"
+              title="리워드 준비중입니다"
             >
               <Gift className="w-3.5 h-3.5" />
-              <span>리워드 신청하기</span>
+              <span>리워드 준비중입니다</span>
             </button>
 
             <button

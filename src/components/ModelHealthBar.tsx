@@ -54,10 +54,10 @@ export function ModelHealthBar() {
 
   const models: ModelHealthItem[] = data?.models || [
     {
-      id: 'mistralai/mistral-large-4-1t-a52b',
+      id: 'moonshotai/kimi-k3.1-pro',
       order: 1,
-      displayName: 'mistralai/mistral-large-4-1t-a52b',
-      shortName: 'Mistral',
+      displayName: 'moonshotai/kimi-k3.1-pro',
+      shortName: 'Kimi 3.1',
       status: 'healthy',
       latencyMs: 1200,
       checkedAt: 0,
@@ -72,21 +72,12 @@ export function ModelHealthBar() {
       checkedAt: 0,
     },
     {
-      id: 'nvidia/nemotron-3.5-bolt-e4b',
+      id: 'sr-combo',
       order: 3,
-      displayName: 'nvidia/nemotron-3.5-bolt-e4b',
-      shortName: 'Nemotron Bolt',
+      displayName: 'sr-combo (텍스트 기반 폴백)',
+      shortName: 'sr-combo',
       status: 'healthy',
-      latencyMs: 2500,
-      checkedAt: 0,
-    },
-    {
-      id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
-      order: 4,
-      displayName: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
-      shortName: 'Nemotron Omni',
-      status: 'healthy',
-      latencyMs: 6600,
+      latencyMs: 1500,
       checkedAt: 0,
     },
   ];

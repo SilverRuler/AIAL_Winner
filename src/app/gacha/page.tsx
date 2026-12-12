@@ -818,10 +818,11 @@ export default function GachaPage() {
               )}
               <button
                 type="button"
-                onClick={() => handleOpenGachaReward(selectedMember, false)}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shrink-0 cursor-pointer"
+                disabled
+                className="px-4 py-2 rounded-xl bg-slate-700 text-slate-400 font-black text-xs shrink-0 cursor-not-allowed opacity-75 border border-slate-600/60"
+                title="리워드 준비중입니다"
               >
-                🎁 리워드 신청하기
+                🎁 리워드 준비중입니다
               </button>
             </div>
           </div>

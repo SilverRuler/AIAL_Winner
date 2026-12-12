@@ -6,6 +6,8 @@ export const maxDuration = 60;
 
 const NIM_API_URL = process.env.NIM_API_URL || 'https://integrate.api.nvidia.com/v1/chat/completions';
 const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY || '';
+const LLM_API_URL = process.env.LLM_API_URL || 'http://127.0.0.1:20129/v1/chat/completions';
+const LLM_API_KEY = process.env.LLM_API_KEY || '';
 
 // 3시간 캐시 유지 (3 * 60 * 60 * 1000 ms)
 const CACHE_TTL_MS = 3 * 60 * 60 * 1000;
@@ -24,9 +26,9 @@ export interface ModelHealthItem {
 const TARGET_MODELS = [
   {
     order: 1,
-    id: 'mistralai/mistral-large-4-1t-a52b',
-    displayName: 'mistralai/mistral-large-4-1t-a52b',
-    shortName: 'Mistral Large',
+    id: 'moonshotai/kimi-k3.1-pro',
+    displayName: 'moonshotai/kimi-k3.1-pro',
+    shortName: 'Kimi 3.1',
   },
   {
     order: 2,
@@ -36,15 +38,9 @@ const TARGET_MODELS = [
   },
   {
     order: 3,
-    id: 'nvidia/nemotron-3.5-bolt-e4b',
-    displayName: 'nvidia/nemotron-3.5-bolt-e4b',
-    shortName: 'Nemotron Bolt',
-  },
-  {
-    order: 4,
-    id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
-    displayName: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
-    shortName: 'Nemotron Omni',
+    id: 'sr-combo',
+    displayName: 'sr-combo (텍스트 기반 폴백)',
+    shortName: 'sr-combo',
   },
 ];
 
@@ -54,7 +50,11 @@ let isChecking = false;
 
 async function checkSingleModel(modelDef: typeof TARGET_MODELS[0]): Promise<ModelHealthItem> {
   const startTime = Date.now();
-  if (!NVIDIA_API_KEY) {
+  const isSrCombo = modelDef.id === 'sr-combo';
+  const apiUrl = isSrCombo ? LLM_API_URL : NIM_API_URL;
+  const apiKey = isSrCombo ? LLM_API_KEY : NVIDIA_API_KEY;
+
+  if (!isSrCombo && !apiKey) {
     return {
       id: modelDef.id,
       order: modelDef.order,
@@ -79,12 +79,12 @@ async function checkSingleModel(modelDef: typeof TARGET_MODELS[0]): Promise<Mode
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 15000);
 
-    const resp = await fetch(NIM_API_URL, {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+    const resp = await fetch(apiUrl, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${NVIDIA_API_KEY}`,
-      },
+      headers,
       body: JSON.stringify(payload),
       signal: controller.signal,
     });

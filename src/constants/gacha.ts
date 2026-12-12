@@ -136,8 +136,8 @@ export const PLUSH_MOUND_COUNT = 5;
 export const PLUSH_MOUND_SCALE = 0.75;
 export const PLUSH_FLOOR_Y = 0.00;
 export const PLUSH_CHUTE_WALL_HEIGHT = 1.55;
-export const PLUSH_CHUTE_HOME_X = -1.16;
-export const PLUSH_CHUTE_HOME_Z = 1.06;
+export const PLUSH_CHUTE_HOME_X = -1.11;
+export const PLUSH_CHUTE_HOME_Z = 1.07;
 
 // #16 회전판 크레인: 원판 (Rapier 좌표 · 배출구(좌전방)를 피해 오른쪽 필드에 배치)
 export const TURNTABLE_CENTER_X = 0.56;

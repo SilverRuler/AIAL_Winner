@@ -14,40 +14,80 @@ import { announce, arcadeAuth, arcadeSuspended, isMemberName, jsonNoStore, kstWe
 
 export const dynamic = 'force-dynamic';
 
-export const SYMBOLS = ['BTC', 'ETH', 'SOL', 'DOGE', 'XRP'] as const;
+export const KRW_SYMBOLS = ['BTC', 'ETH', 'SOL', 'DOGE', 'XRP'] as const;
+export const USD_SYMBOLS = ['SOXL', 'TQQQ', 'ANT', 'CRWV', 'AAPL'] as const;
+export const SYMBOLS = [...KRW_SYMBOLS, ...USD_SYMBOLS] as const;
 type Sym = (typeof SYMBOLS)[number];
-const SEED = 10_000_000;
+const isUsdSym = (s: string): s is (typeof USD_SYMBOLS)[number] => (USD_SYMBOLS as readonly string[]).includes(s);
+
+const SEED = 10_000_000; // AI (원화)
+const SEED_AL = 50_000_000; // AL (달러화)
+const DEFAULT_FX_RATE = 1350;
 const FEE = 0.0005;
 const COOLDOWN_MS = 30_000;
 const PRICE_PERIOD_MS = 5 * 60_000; // 시세 갱신 주기
 const REWARDS = [10, 5, 3]; // 12-05: 1·2·3위 가챠권 10·5·3장
 
-interface Price { price: number; change: number; at: number }
-const g = globalThis as unknown as { __aialPrices5m?: { slot: number; data: Record<string, Price>; pending: Promise<Record<string, Price>> | null } };
+interface Price { price: number; change: number; at: number; currency: 'AI' | 'AL' }
+const g = globalThis as unknown as {
+  __aialPrices5m?: { slot: number; data: Record<string, Price>; fxRate: number; pending: Promise<{ data: Record<string, Price>; fxRate: number }> | null };
+};
 const priceSlot = (t: number) => Math.floor(t / PRICE_PERIOD_MS);
 
-/** 5분 구간마다 한 번만 업비트 시세를 받아 그 구간 동안 그대로 쓴다 */
-async function getPrices(): Promise<Record<string, Price>> {
-  const c = (g.__aialPrices5m = g.__aialPrices5m || { slot: -1, data: {}, pending: null });
-  if (c.slot === priceSlot(Date.now()) && Object.keys(c.data).length) return c.data;
+/** 5분 구간마다 한 번만 시세 + USD/KRW 환율을 받아 그 구간 동안 그대로 쓴다 */
+async function getMarketSnapshot(): Promise<{ data: Record<string, Price>; fxRate: number }> {
+  const c = (g.__aialPrices5m = g.__aialPrices5m || { slot: -1, data: {}, fxRate: DEFAULT_FX_RATE, pending: null });
+  if (c.slot === priceSlot(Date.now()) && Object.keys(c.data).length) return { data: c.data, fxRate: c.fxRate };
   if (c.pending) return c.pending;
   c.pending = (async () => {
     try {
-      const r = await fetch(`https://api.upbit.com/v1/ticker?markets=${SYMBOLS.map((s) => `KRW-${s}`).join(',')}`, { signal: AbortSignal.timeout(4000), cache: 'no-store' });
-      const arr = (await r.json()) as any[];
       const now = Date.now();
-      const data: Record<string, Price> = {};
-      for (const d of arr) data[String(d.market).replace('KRW-', '')] = { price: Number(d.trade_price), change: Number(d.signed_change_rate) * 100, at: now };
-      if (SYMBOLS.every((s) => data[s]?.price > 0)) {
+      const [upbitRes, binanceRes, fxRes] = await Promise.all([
+        fetch(`https://api.upbit.com/v1/ticker?markets=${KRW_SYMBOLS.map((s) => `KRW-${s}`).join(',')}`, { signal: AbortSignal.timeout(4000), cache: 'no-store' }).catch(() => null),
+        fetch('https://fapi.binance.com/fapi/v1/ticker/24hr', { signal: AbortSignal.timeout(5000), cache: 'no-store' }).catch(() => null),
+        fetch('https://open.er-api.com/v6/latest/USD', { signal: AbortSignal.timeout(4000), cache: 'no-store' }).catch(() => null),
+      ]);
+
+      const data: Record<string, Price> = { ...c.data };
+      if (upbitRes?.ok) {
+        const arr = (await upbitRes.json()) as any[];
+        for (const d of arr) {
+          const sym = String(d.market).replace('KRW-', '');
+          if (Number(d.trade_price) > 0) {
+            data[sym] = { price: Number(d.trade_price), change: Number(d.signed_change_rate) * 100, at: now, currency: 'AI' };
+          }
+        }
+      }
+      if (binanceRes?.ok) {
+        const arr = (await binanceRes.json()) as any[];
+        const bySym = new Map<string, any>();
+        for (const item of arr) bySym.set(String(item.symbol), item);
+        for (const s of USD_SYMBOLS) {
+          const item = bySym.get(`${s}USDT`);
+          const px = Number(item?.lastPrice);
+          if (px > 0) {
+            data[s] = { price: px, change: Number(item?.priceChangePercent) || 0, at: now, currency: 'AL' };
+          }
+        }
+      }
+      let fxRate = c.fxRate || DEFAULT_FX_RATE;
+      if (fxRes?.ok) {
+        const fxJson = (await fxRes.json()) as any;
+        const krw = Number(fxJson?.rates?.KRW);
+        if (krw > 500 && krw < 5000) fxRate = Math.round(krw * 100) / 100;
+      }
+
+      if (KRW_SYMBOLS.every((s) => data[s]?.price > 0)) {
         c.data = data;
+        c.fxRate = fxRate;
         c.slot = priceSlot(now);
       }
     } catch (e) {
-      console.warn('upbit price fetch failed', e);
+      console.warn('market snapshot fetch failed', e);
     } finally {
       c.pending = null;
     }
-    return c.data;
+    return { data: c.data, fxRate: c.fxRate };
   })();
   return c.pending;
 }
@@ -56,15 +96,25 @@ async function getPrices(): Promise<Record<string, Price>> {
 async function getCloseAt(endMs: number): Promise<Record<string, number> | null> {
   const to = new Date(endMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
   const out: Record<string, number> = {};
-  for (const s of SYMBOLS) {
+  for (const s of KRW_SYMBOLS) {
     try {
       const r = await fetch(`https://api.upbit.com/v1/candles/minutes/1?market=KRW-${s}&to=${to}&count=1`, { signal: AbortSignal.timeout(4000), cache: 'no-store' });
       const [c] = (await r.json()) as any[];
       if (!(c?.trade_price > 0)) return null;
       out[s] = Number(c.trade_price);
-      await new Promise((res) => setTimeout(res, 120)); // 업비트 요청 제한 배려
+      await new Promise((res) => setTimeout(res, 120));
     } catch {
       return null;
+    }
+  }
+  for (const s of USD_SYMBOLS) {
+    try {
+      const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${s}USDT&interval=1m&endTime=${endMs}&limit=1`, { signal: AbortSignal.timeout(4000), cache: 'no-store' });
+      const arr = (await r.json()) as any[];
+      const closePx = Number(arr?.[0]?.[4]);
+      if (closePx > 0) out[s] = closePx;
+    } catch {
+      // 신규 종목 미보유 시즌 호환
     }
   }
   return out;
@@ -72,9 +122,16 @@ async function getCloseAt(endMs: number): Promise<Record<string, number> | null>
 
 /** 숏 포지션 평가액: 증거금(=진입금액) + 손익(진입금액 − 수량×현재가), 0 미만이면 0 (청산) */
 const shortValue = (sh: any, price: number) => Math.max(0, 2 * (Number(sh?.cost) || 0) - (Number(sh?.qty) || 0) * price);
-const valueOf = (pf: any, px: (s: string) => number) =>
-  (Number(pf?.cash) || 0) +
-  SYMBOLS.reduce((a, s) => a + (Number(pf?.holdings?.[s]?.qty) || 0) * px(s) + shortValue(pf?.shorts?.[s], px(s)), 0);
+const alOf = (pf: any) => (pf?.alCash === undefined ? SEED_AL : Number(pf.alCash) || 0);
+const valueOf = (pf: any, px: (s: string) => number, fxRate: number) => {
+  const aiPart =
+    (Number(pf?.cash) || 0) +
+    KRW_SYMBOLS.reduce((a, s) => a + (Number(pf?.holdings?.[s]?.qty) || 0) * px(s) + shortValue(pf?.shorts?.[s], px(s)), 0);
+  const alPart =
+    alOf(pf) +
+    USD_SYMBOLS.reduce((a, s) => a + (Number(pf?.holdings?.[s]?.qty) || 0) * px(s) + shortValue(pf?.shorts?.[s], px(s)), 0);
+  return aiPart + alPart * fxRate;
+};
 
 async function settlePrevSeason(db: Db, now: number) {
   const thisStart = kstWeekStart(now);
@@ -83,11 +140,17 @@ async function settlePrevSeason(db: Db, now: number) {
   const pfs = (await db.collection('mock_portfolios').find({ seasonId: prevId }).toArray()) as any[];
   const close = pfs.length ? await getCloseAt(thisStart - 1000) : {};
   if (!close) return; // 시세를 못 받으면 다음 기회에
+  const { fxRate } = await getMarketSnapshot();
+  const prevSeedOf = (p: any) => (p?.alCash === undefined ? SEED : SEED + SEED_AL * fxRate);
   const ranking = pfs
     .filter((p) => (p.tradeCount || 0) > 0)
-    .map((p) => ({ member: p.member as string, value: Math.round(valueOf(p, (s) => (close as any)[s] || 0)) }))
-    .sort((a, b) => b.value - a.value)
-    .map((r, i) => ({ ...r, rank: i + 1, pct: Math.round((r.value / SEED - 1) * 10000) / 100, reward: REWARDS[i] || 0 }));
+    .map((p) => {
+      const base = prevSeedOf(p);
+      const val = Math.round(valueOf(p, (s) => (close as any)[s] || 0, fxRate));
+      return { member: p.member as string, value: val, base };
+    })
+    .sort((a, b) => b.value / b.base - a.value / a.base)
+    .map((r, i) => ({ member: r.member, value: r.value, rank: i + 1, pct: Math.round((r.value / r.base - 1) * 10000) / 100, reward: REWARDS[i] || 0 }));
   try {
     await db.collection('mock_seasons').insertOne({ _id: prevId as any, seasonId: prevId, ranking, close, settledAt: now });
   } catch (e: any) {
@@ -102,17 +165,21 @@ async function settlePrevSeason(db: Db, now: number) {
   }
 }
 
+const roundCur = (v: number, usd: boolean) => (usd ? Math.round(v * 100) / 100 : Math.round(v));
+
 /** 보유 종목 요약 (본인·관리자에게만) */
 const positionsOf = (pf: any, px: (s: string) => number) => [
   ...SYMBOLS.filter((s) => (pf?.holdings?.[s]?.qty || 0) > 0).map((s) => {
-    const cost = Math.round(pf.holdings[s].cost || 0);
-    const value = Math.round(pf.holdings[s].qty * px(s));
-    return { symbol: s, side: 'long', qty: pf.holdings[s].qty, cost, value };
+    const usd = isUsdSym(s);
+    const cost = roundCur(pf.holdings[s].cost || 0, usd);
+    const value = roundCur(pf.holdings[s].qty * px(s), usd);
+    return { symbol: s, side: 'long', currency: usd ? 'AL' : 'AI', qty: pf.holdings[s].qty, cost, value };
   }),
   ...SYMBOLS.filter((s) => (pf?.shorts?.[s]?.qty || 0) > 0).map((s) => {
-    const cost = Math.round(pf.shorts[s].cost || 0);
-    const value = Math.round(shortValue(pf.shorts[s], px(s)));
-    return { symbol: s, side: 'short', qty: pf.shorts[s].qty, cost, value };
+    const usd = isUsdSym(s);
+    const cost = roundCur(pf.shorts[s].cost || 0, usd);
+    const value = roundCur(shortValue(pf.shorts[s], px(s)), usd);
+    return { symbol: s, side: 'short', currency: usd ? 'AL' : 'AI', qty: pf.shorts[s].qty, cost, value };
   }),
 ];
 
@@ -120,8 +187,13 @@ async function getPortfolio(db: Db, seasonId: string, member: string) {
   const _id = `${seasonId}__${member}`;
   await db.collection('mock_portfolios').updateOne(
     { _id: _id as any },
-    { $setOnInsert: { seasonId, member, cash: SEED, holdings: {}, tradeCount: 0, createdAt: Date.now() } },
+    { $setOnInsert: { seasonId, member, cash: SEED, alCash: SEED_AL, holdings: {}, tradeCount: 0, createdAt: Date.now() } },
     { upsert: true }
+  );
+  // 기존 유저 중 alCash 필드가 없는 경우 기본 50,000,000 AL 1회 지급
+  await db.collection('mock_portfolios').updateOne(
+    { _id: _id as any, alCash: { $exists: false } },
+    { $set: { alCash: SEED_AL } }
   );
   return (await db.collection('mock_portfolios').findOne({ _id: _id as any })) as any;
 }
@@ -138,18 +210,25 @@ export async function GET(request: NextRequest) {
   const admin = isAdminAuthorized(request);
   const self = isMemberName(member) && (admin || (isValidClientId(cid) && isClaimedBy(member, cid))) ? member : '';
   const seasonId = kstWeekId(now);
-  const [prices, all, last, trades, suspended] = await Promise.all([
-    getPrices(),
+  // 기존 시즌 포트폴리오에 alCash 미지급 문서가 있으면 일괄 기본 50,000,000 AL 보정
+  await db.collection('mock_portfolios').updateMany(
+    { seasonId, alCash: { $exists: false } },
+    { $set: { alCash: SEED_AL } }
+  );
+  const [snap, all, last, trades, suspended] = await Promise.all([
+    getMarketSnapshot(),
     db.collection('mock_portfolios').find({ seasonId }).toArray(),
     db.collection('mock_seasons').find({}).sort({ settledAt: -1 }).limit(1).toArray(),
     self ? db.collection('mock_trades').find({ seasonId, member: self }, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(15).toArray() : [],
     arcadeSuspended(db, 'trade'),
   ]);
+  const { data: prices, fxRate } = snap;
+  const totalSeedAi = Math.round(SEED + SEED_AL * fxRate);
   const px = (s: string) => prices[s]?.price || 0;
   const ranking = (all as any[])
-    .map((p) => ({ member: p.member, value: Math.round(valueOf(p, px)), tradeCount: p.tradeCount || 0 }))
+    .map((p) => ({ member: p.member, value: Math.round(valueOf(p, px, fxRate)), tradeCount: p.tradeCount || 0 }))
     .sort((a, b) => b.value - a.value)
-    .map((r) => ({ ...r, pct: Math.round((r.value / SEED - 1) * 10000) / 100 }));
+    .map((r) => ({ ...r, pct: Math.round((r.value / totalSeedAi - 1) * 10000) / 100 }));
   const canSee = (m: string) => admin || (!!self && m === self);
   const rankingOut = ranking.map((r) => {
     if (!canSee(r.member)) return r;
@@ -171,7 +250,7 @@ export async function GET(request: NextRequest) {
   }
   // 리더보드용 평가액 기록 (가볍게, 실패 무시)
   for (const r of ranking) db.collection('mock_portfolios').updateOne({ _id: `${seasonId}__${r.member}` as any }, { $set: { lastValue: r.value } }).catch(() => {});
-  const mine = self ? ((all as any[]).find((p) => p.member === self) || { cash: SEED, holdings: {}, shorts: {}, tradeCount: 0 }) : null;
+  const mine = self ? ((all as any[]).find((p) => p.member === self) || { cash: SEED, alCash: SEED_AL, holdings: {}, shorts: {}, tradeCount: 0 }) : null;
   const pAt = Math.max(0, ...SYMBOLS.map((s) => prices[s]?.at || 0));
   return jsonNoStore({
     success: true,
@@ -179,10 +258,15 @@ export async function GET(request: NextRequest) {
     suspended,
     seasonId,
     seasonEndsAt: kstWeekStart(now) + 7 * 86_400_000,
-    seed: SEED,
+    seed: totalSeedAi,
+    seedAi: SEED,
+    seedAl: SEED_AL,
+    fxRate,
     fee: FEE,
     cooldownMs: COOLDOWN_MS,
     symbols: SYMBOLS,
+    krwSymbols: KRW_SYMBOLS,
+    usdSymbols: USD_SYMBOLS,
     prices,
     priceAt: pAt || null,
     nextPriceAt: (priceSlot(now) + 1) * PRICE_PERIOD_MS,
@@ -193,23 +277,32 @@ export async function GET(request: NextRequest) {
     self: self || null,
     portfolio: mine
       ? {
-          cash: Math.round(mine.cash),
-          value: Math.round(valueOf(mine, px)),
+          cash: Math.round(mine.cash || 0),
+          alCash: Math.round(alOf(mine) * 100) / 100,
+          value: Math.round(valueOf(mine, px, fxRate)),
           tradeCount: mine.tradeCount || 0,
-          holdings: SYMBOLS.filter((s) => (mine.holdings?.[s]?.qty || 0) > 0).map((s) => ({
-            symbol: s,
-            qty: mine.holdings[s].qty,
-            cost: Math.round(mine.holdings[s].cost || 0),
-            value: Math.round(mine.holdings[s].qty * px(s)),
-            lastAt: mine.holdings[s].lastAt || 0,
-          })),
-          shorts: SYMBOLS.filter((s) => (mine.shorts?.[s]?.qty || 0) > 0).map((s) => ({
-            symbol: s,
-            qty: mine.shorts[s].qty,
-            cost: Math.round(mine.shorts[s].cost || 0),
-            value: Math.round(shortValue(mine.shorts[s], px(s))),
-            lastAt: mine.shorts[s].lastAt || 0,
-          })),
+          holdings: SYMBOLS.filter((s) => (mine.holdings?.[s]?.qty || 0) > 0).map((s) => {
+            const usd = isUsdSym(s);
+            return {
+              symbol: s,
+              currency: usd ? 'AL' : 'AI',
+              qty: mine.holdings[s].qty,
+              cost: roundCur(mine.holdings[s].cost || 0, usd),
+              value: roundCur(mine.holdings[s].qty * px(s), usd),
+              lastAt: mine.holdings[s].lastAt || 0,
+            };
+          }),
+          shorts: SYMBOLS.filter((s) => (mine.shorts?.[s]?.qty || 0) > 0).map((s) => {
+            const usd = isUsdSym(s);
+            return {
+              symbol: s,
+              currency: usd ? 'AL' : 'AI',
+              qty: mine.shorts[s].qty,
+              cost: roundCur(mine.shorts[s].cost || 0, usd),
+              value: roundCur(shortValue(mine.shorts[s], px(s)), usd),
+              lastAt: mine.shorts[s].lastAt || 0,
+            };
+          }),
         }
       : null,
     trades,
@@ -224,52 +317,91 @@ export async function POST(request: NextRequest) {
   if (!db) return jsonNoStore({ success: false, message: 'DB 연결 실패' }, 500);
   if (await arcadeSuspended(db, 'trade')) return jsonNoStore({ success: false, message: '모의투자는 점검 중입니다.' }, 423);
   const { member } = auth;
+  const now = Date.now();
+  const seasonId = kstWeekId(now);
+  const snap = await getMarketSnapshot();
+  const { data: prices, fxRate } = snap;
+  const pf = await getPortfolio(db, seasonId, member);
+  const _id = `${seasonId}__${member}`;
+
+  // 환전 (AI <-> AL)
+  if (body?.side === 'EXCHANGE') {
+    const dir = body?.direction === 'AL_TO_AI' ? 'AL_TO_AI' : body?.direction === 'AI_TO_AL' ? 'AI_TO_AL' : null;
+    if (!dir) return jsonNoStore({ success: false, message: '환전 방향을 확인해주세요.' }, 400);
+    const amount = Number(body?.amount);
+    if (!Number.isFinite(amount) || amount <= 0) return jsonNoStore({ success: false, message: '환전 금액을 입력해주세요.' }, 400);
+
+    if (dir === 'AI_TO_AL') {
+      const spendAi = Math.floor(amount);
+      if (spendAi < Math.ceil(fxRate)) return jsonNoStore({ success: false, message: `최소 ${Math.ceil(fxRate).toLocaleString()} AI 이상부터 환전할 수 있어요.` }, 400);
+      const gainAl = Math.floor((spendAi / fxRate) * 100) / 100;
+      if (!(gainAl > 0)) return jsonNoStore({ success: false, message: '환전 금액이 너무 적어요.' }, 400);
+      const r = await db.collection('mock_portfolios').updateOne(
+        { _id: _id as any, cash: { $gte: spendAi } },
+        { $inc: { cash: -spendAi, alCash: gainAl }, $set: { updatedAt: now } }
+      );
+      if (!r.modifiedCount) return jsonNoStore({ success: false, message: 'AI 잔액이 부족합니다.' }, 409);
+      return jsonNoStore({ success: true, side: 'EXCHANGE', direction: dir, spent: spendAi, gained: gainAl, fxRate });
+    } else {
+      const spendAl = Math.floor(amount * 100) / 100;
+      if (spendAl < 1) return jsonNoStore({ success: false, message: '최소 1 AL 이상부터 환전할 수 있어요.' }, 400);
+      const gainAi = Math.floor(spendAl * fxRate);
+      if (!(gainAi > 0)) return jsonNoStore({ success: false, message: '환전 금액이 너무 적어요.' }, 400);
+      const r = await db.collection('mock_portfolios').updateOne(
+        { _id: _id as any, alCash: { $gte: spendAl } },
+        { $inc: { alCash: -spendAl, cash: gainAi }, $set: { updatedAt: now } }
+      );
+      if (!r.modifiedCount) return jsonNoStore({ success: false, message: 'AL 잔액이 부족합니다.' }, 409);
+      return jsonNoStore({ success: true, side: 'EXCHANGE', direction: dir, spent: spendAl, gained: gainAi, fxRate });
+    }
+  }
+
   const sym = String(body?.symbol || '') as Sym;
   const side = (['BUY', 'SELL', 'SHORT', 'COVER'] as const).find((x) => x === body?.side) || null;
   if (!SYMBOLS.includes(sym) || !side) return jsonNoStore({ success: false, message: '주문을 다시 확인해주세요.' }, 400);
-  const now = Date.now();
-  const seasonId = kstWeekId(now);
-  const prices = await getPrices();
   const p = prices[sym];
   if (!p || now - p.at > PRICE_PERIOD_MS + 60_000) return jsonNoStore({ success: false, message: '시세를 불러오지 못했어요. 잠시 후 다시 시도하세요.' }, 503);
-  const pf = await getPortfolio(db, seasonId, member);
+
+  const usd = isUsdSym(sym);
+  const cashField = usd ? 'alCash' : 'cash';
+  const unitLabel = usd ? 'AL' : 'AI';
   const book = side === 'SHORT' || side === 'COVER' ? 'shorts' : 'holdings';
   const h = pf[book]?.[sym] || { qty: 0, cost: 0, lastAt: 0 };
   if (now - (h.lastAt || 0) < COOLDOWN_MS) {
     return jsonNoStore({ success: false, message: `${sym} 는 ${Math.ceil((COOLDOWN_MS - (now - h.lastAt)) / 1000)}초 뒤에 다시 거래할 수 있어요.` }, 429);
   }
-  const _id = `${seasonId}__${member}`;
   const cooldownFilter = { $or: [{ [`${book}.${sym}.lastAt`]: { $exists: false } }, { [`${book}.${sym}.lastAt`]: { $lte: now - COOLDOWN_MS } }] };
   let qty = 0, total = 0, fee = 0;
   if (side === 'BUY' || side === 'SHORT') {
-    // 매수(롱) / 공매도 진입(숏): 주문 금액만큼 현금을 쓰고(숏은 증거금), 수수료 뺀 금액만큼 수량
-    const krw = Math.floor(Number(body?.krw));
-    if (!(krw >= 5000)) return jsonNoStore({ success: false, message: '5,000 PT 이상부터 살 수 있어요.' }, 400);
-    fee = Math.ceil(krw * FEE);
-    const spend = krw - fee;
+    const rawAmt = Number(body?.krw);
+    const amt = usd ? Math.floor(rawAmt * 100) / 100 : Math.floor(rawAmt);
+    const minAmt = usd ? 10 : 5000;
+    if (!(amt >= minAmt)) return jsonNoStore({ success: false, message: `${minAmt.toLocaleString()} ${unitLabel} 이상부터 살 수 있어요.` }, 400);
+    fee = usd ? Math.round(amt * FEE * 100) / 100 : Math.ceil(amt * FEE);
+    const spend = amt - fee;
     qty = Math.floor((spend / p.price) * 1e8) / 1e8;
     if (!(qty > 0)) return jsonNoStore({ success: false, message: '금액이 너무 적어요.' }, 400);
-    total = krw;
+    total = amt;
     const r = await db.collection('mock_portfolios').updateOne(
-      { _id: _id as any, cash: { $gte: krw }, ...cooldownFilter },
-      { $inc: { cash: -krw, [`${book}.${sym}.qty`]: qty, [`${book}.${sym}.cost`]: spend, tradeCount: 1 }, $set: { [`${book}.${sym}.lastAt`]: now, updatedAt: now } }
+      { _id: _id as any, [cashField]: { $gte: amt }, ...cooldownFilter },
+      { $inc: { [cashField]: -amt, [`${book}.${sym}.qty`]: qty, [`${book}.${sym}.cost`]: spend, tradeCount: 1 }, $set: { [`${book}.${sym}.lastAt`]: now, updatedAt: now } }
     );
-    if (!r.modifiedCount) return jsonNoStore({ success: false, message: '현금이 부족하거나 방금 거래했어요.' }, 409);
+    if (!r.modifiedCount) return jsonNoStore({ success: false, message: `${unitLabel} 현금이 부족하거나 방금 거래했어요.` }, 409);
   } else {
     const want = Number(body?.qty);
     qty = Math.min(h.qty, Math.floor(want * 1e8) / 1e8);
     if (!(qty > 0)) return jsonNoStore({ success: false, message: side === 'COVER' ? '정리할 숏 수량이 없어요.' : '팔 수량이 없어요.' }, 400);
     const costPart = h.qty > 0 ? (h.cost || 0) * (qty / h.qty) : 0;
     const notional = qty * p.price;
-    fee = Math.ceil(notional * FEE);
-    // 매도: 수량×현재가 − 수수료 / 숏 정리: 증거금 + (진입금액 − 수량×현재가) − 수수료 (최소 0)
-    total = side === 'COVER' ? Math.max(0, Math.floor(2 * costPart - notional - fee)) : Math.floor(notional - fee);
+    fee = usd ? Math.round(notional * FEE * 100) / 100 : Math.ceil(notional * FEE);
+    const rawTotal = side === 'COVER' ? Math.max(0, 2 * costPart - notional - fee) : Math.max(0, notional - fee);
+    total = usd ? Math.floor(rawTotal * 100) / 100 : Math.floor(rawTotal);
     const r = await db.collection('mock_portfolios').updateOne(
-      { _id: _id as any, [`${book}.${sym}.qty`]: h.qty, ...cooldownFilter }, // 읽은 수량 그대로일 때만 (동시 주문 방지)
-      { $inc: { cash: total, [`${book}.${sym}.qty`]: -qty, [`${book}.${sym}.cost`]: -costPart, tradeCount: 1 }, $set: { [`${book}.${sym}.lastAt`]: now, updatedAt: now } }
+      { _id: _id as any, [`${book}.${sym}.qty`]: h.qty, ...cooldownFilter },
+      { $inc: { [cashField]: total, [`${book}.${sym}.qty`]: -qty, [`${book}.${sym}.cost`]: -costPart, tradeCount: 1 }, $set: { [`${book}.${sym}.lastAt`]: now, updatedAt: now } }
     );
     if (!r.modifiedCount) return jsonNoStore({ success: false, message: '방금 다른 주문이 처리됐어요. 다시 시도하세요.' }, 409);
   }
-  await db.collection('mock_trades').insertOne({ id: `mt_${now}_${Math.random().toString(36).slice(2, 6)}`, seasonId, member, symbol: sym, side, qty, price: p.price, fee, totalAmount: total, createdAt: now });
-  return jsonNoStore({ success: true, side, symbol: sym, qty, price: p.price, fee, total });
+  await db.collection('mock_trades').insertOne({ id: `mt_${now}_${Math.random().toString(36).slice(2, 6)}`, seasonId, member, symbol: sym, side, currency: unitLabel, qty, price: p.price, fee, totalAmount: total, createdAt: now });
+  return jsonNoStore({ success: true, side, symbol: sym, currency: unitLabel, qty, price: p.price, fee, total });
 }

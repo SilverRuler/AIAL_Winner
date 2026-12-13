@@ -140,18 +140,37 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // 2개 이상인 경우: 각 사진을 개별 평가 후 최고 점수자 WIN 선정 (병렬 처리로 타임아웃 방지)
+    // 2개 이상인 경우: 점심·저녁은 공정성을 위해 전원 Kimi 3.1(3회) 시도 후 1명이라도 실패 시 전원 2순위(Nemotron) 통일 평가
     // 동점자 발생 시 업로드 시간(createdAt)이 빠른 사람 WIN
-    const evaluatedItems = await Promise.all(
-      entries.map(async (entry) => {
-        const { score, review } = await evaluateSingleMeal(slot, entry);
-        const createdAt =
-          typeof entry.createdAt === 'number'
-            ? entry.createdAt
-            : new Date(entry.createdAt || 0).getTime() || 0;
-        return { entry, score, review, createdAt };
-      })
-    );
+    const getCreated = (entry: MealEntry) =>
+      typeof entry.createdAt === 'number' ? entry.createdAt : new Date(entry.createdAt || 0).getTime() || 0;
+
+    let evaluatedItems: Array<{ entry: MealEntry; score: number; review: string; createdAt: number }>;
+    if (slot === '점심' || slot === '저녁') {
+      try {
+        evaluatedItems = await Promise.all(
+          entries.map(async (entry) => {
+            const { score, review } = await evaluateSingleMeal(slot, entry, { kimiOnly: true, kimiAttempts: 3 });
+            return { entry, score, review, createdAt: getCreated(entry) };
+          })
+        );
+      } catch (kimiErr) {
+        console.warn(`[Evaluate API] Kimi 3.1 unified pass failed for ${date} ${slot}; switching ALL ${entries.length} meals to Nemotron:`, kimiErr);
+        evaluatedItems = await Promise.all(
+          entries.map(async (entry) => {
+            const { score, review } = await evaluateSingleMeal(slot, entry, { forceNemotron: true });
+            return { entry, score, review, createdAt: getCreated(entry) };
+          })
+        );
+      }
+    } else {
+      evaluatedItems = await Promise.all(
+        entries.map(async (entry) => {
+          const { score, review } = await evaluateSingleMeal(slot, entry);
+          return { entry, score, review, createdAt: getCreated(entry) };
+        })
+      );
+    }
 
     // 정렬: 1차 점수(내림차순, 최고점), 2차 업로드시간(오름차순, 빠른시간)
     evaluatedItems.sort((a, b) => {

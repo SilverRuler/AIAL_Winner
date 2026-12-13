@@ -154,7 +154,7 @@ export function isNoPhotoMeal(entry: MealEntry): boolean {
 export async function evaluateSingleMeal(
   slot: string,
   entry: MealEntry,
-  opts?: { kimiOnly?: boolean }
+  opts?: { kimiOnly?: boolean; kimiAttempts?: number; forceNemotron?: boolean }
 ): Promise<SingleEvalResult> {
   const menuName = (entry.menuName || '').trim();
   const comment = (entry.comment || '').trim();
@@ -190,7 +190,7 @@ export async function evaluateSingleMeal(
     const clampMdmScore = (s: number) => Math.max(1, Math.min(50, Math.round(s)));
 
     if (NVIDIA_API_KEY) {
-      const mdmModels = opts?.kimiOnly ? [KIMI_MODEL] : [NIM_MODEL_1, NIM_MODEL_2];
+      const mdmModels = opts?.kimiOnly ? [KIMI_MODEL] : opts?.forceNemotron ? [NIM_MODEL_2] : [NIM_MODEL_1, NIM_MODEL_2];
       for (const model of mdmModels) {
         const res = await callNimVision(model, mdmSystemPrompt, textOnlyContent, member);
         if (res) {
@@ -351,12 +351,15 @@ export async function evaluateSingleMeal(
 
     // 1순위: NIM Kimi 3.1 (moonshotai/kimi-k3.1-pro)
     const primaryModel = opts?.kimiOnly ? KIMI_MODEL : NIM_MODEL_1;
+    const maxAttempts = opts?.kimiAttempts ?? 2;
     let tier1Res: SingleEvalResult | null = null;
-    for (let attempt = 1; attempt <= 2 && !tier1Res; attempt++) {
-      tier1Res = await callNimVision(primaryModel, nimSystemPrompt, contentList, member);
-      if (!tier1Res && attempt < 2) {
-        console.warn(`[Single Meal Eval] ${primaryModel} attempt ${attempt} failed for ${member}. Retrying in 5s...`);
-        await new Promise((r) => setTimeout(r, 5000));
+    if (!opts?.forceNemotron) {
+      for (let attempt = 1; attempt <= maxAttempts && !tier1Res; attempt++) {
+        tier1Res = await callNimVision(primaryModel, nimSystemPrompt, contentList, member);
+        if (!tier1Res && attempt < maxAttempts) {
+          console.warn(`[Single Meal Eval] ${primaryModel} attempt ${attempt}/${maxAttempts} failed for ${member}. Retrying in 5s...`);
+          await new Promise((r) => setTimeout(r, 5000));
+        }
       }
     }
     if (tier1Res) {

@@ -579,8 +579,8 @@ export const GACHA_SLOT_LABELS = [
   '기믹 크레인 #17',
   '보아 핸콕(크레인) #18',
   '알베도(크레인) #19',
-  '아스카(시소) #20',
-  '오리히메(자석) #21',
+  '텐조인 아스카(시소) #20',
+  '이노우에 오리히메(자석) #21',
 ] as const;
 
 export const GACHA_SLOT_SHORT_LABELS = [
@@ -603,8 +603,8 @@ export const GACHA_SLOT_SHORT_LABELS = [
   '17.기믹(신규)',
   '18.보아 핸콕(크레인)',
   '19.알베도(크레인)',
-  '20.아스카(시소)',
-  '21.오리히메(자석)',
+  '20.텐조인 아스카(시소)',
+  '21.이노우에 오리히메(자석)',
 ] as const;
 
 export const GACHA_SLOT_DIFFICULTY_TEXT = [

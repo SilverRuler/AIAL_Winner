@@ -260,13 +260,28 @@ export async function POST(request: NextRequest) {
     const bonusPlays = Math.max(0, Number(lock.bonusPlays) || 0);
     const nextRemaining = Math.max(0, prevRemaining - 1);
 
-    // 남은 상품이 있고 잔여 회차가 남아있으면 락 유지한 채 다음 연속 회차로 이어감
-    const sessionContinue = nextRemaining > 0 && remainingItems.length > 0;
+    const sanitizedSeesawUsed =
+      machineIndex === 19 && Array.isArray(seesawUsedWeights)
+        ? Array.from(new Set(seesawUsedWeights.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < 3))).sort((a, b) => a - b)
+        : undefined;
+    const sanitizedClearedBalls =
+      machineIndex === 20 && Array.isArray(clearedMagnetBalls)
+        ? Array.from(new Set(clearedMagnetBalls.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < 10))).sort((a, b) => a - b)
+        : undefined;
+    const effectiveSeesawUsedCount =
+      machineIndex === 19
+        ? (sanitizedSeesawUsed !== undefined ? sanitizedSeesawUsed.length : Array.isArray(rawMachine.seesawUsedWeights) ? rawMachine.seesawUsedWeights.length : 0)
+        : 0;
+    const seesawOutOfWeights = machineIndex === 19 && effectiveSeesawUsedCount >= 3;
+    const canContinueSession = remainingItems.length > 0 && !seesawOutOfWeights;
+
+    // 남은 상품과 추(시소)가 있고 잔여 회차가 남아있으면 락 유지한 채 다음 연속 회차로 이어감
+    const sessionContinue = nextRemaining > 0 && canContinueSession;
     const nextShotIndex = prevShotIndex + 1;
 
-    // 도중에 모든 상품이 완판되어 연속 가챠가 조기 종료된 경우 미사용 유료 티켓 자동 환불
+    // 도중에 모든 상품이 완판되었거나 시소 추를 모두 소진해 조기 종료된 경우 미사용 유료 티켓 자동 환불
     let refundedTickets = 0;
-    if (nextRemaining > 0 && remainingItems.length === 0) {
+    if (nextRemaining > 0 && !canContinueSession) {
       const usedShots = totalPlays - nextRemaining;
       refundedTickets = Math.max(0, paidTickets - usedShots);
       if (refundedTickets > 0) {
@@ -293,8 +308,14 @@ export async function POST(request: NextRequest) {
     const actionSummary =
       wonRecords.length > 0
         ? `🎉 [${machineIndex + 1}번 가챠판] ${member}님이 ${wonRecords.map((w) => `${w.rarity ? getRarityLabel(w.rarity) + ' ' : ''}${w.boxLabel}`).join(', ')} 가챠에 성공! (${
-            remainingItems.length > 0 ? `남은 재고 ${remainingItems.length}개` : '품절 · 리필 대기'
+            remainingItems.length > 0
+              ? seesawOutOfWeights
+                ? `남은 재고 ${remainingItems.length}개 · 자석 추 소진`
+                : `남은 재고 ${remainingItems.length}개`
+              : '품절 · 리필 대기'
           }${refundNote})`
+        : seesawOutOfWeights
+        ? `⚖️ [${machineIndex + 1}번 ${machineLabel}] ${member}님이 마지막 자석 추를 사용하여 조기 종료되었습니다.${progressTag}${refundNote}`
         : `[${machineIndex + 1}번 ${machineLabel}] ${member}님이 크레인을 조작하여 위치를 움직였습니다.${progressTag}`;
 
     const nextLock = sessionContinue
@@ -318,15 +339,6 @@ export async function POST(request: NextRequest) {
           startedAt: null,
           expiresAt: null,
         };
-
-    const sanitizedSeesawUsed =
-      machineIndex === 19 && Array.isArray(seesawUsedWeights)
-        ? Array.from(new Set(seesawUsedWeights.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < 3))).sort((a, b) => a - b)
-        : undefined;
-    const sanitizedClearedBalls =
-      machineIndex === 20 && Array.isArray(clearedMagnetBalls)
-        ? Array.from(new Set(clearedMagnetBalls.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < 10))).sort((a, b) => a - b)
-        : undefined;
 
     const nextMachine = await col.findOneAndUpdate(
       { _id: docId as any },
@@ -431,6 +443,7 @@ export async function POST(request: NextRequest) {
       nextShotIndex: sessionContinue ? nextShotIndex : 0,
       bonusPlays,
       refundedTickets,
+      seesawOutOfWeights,
       machine: sanitizeMachineForClient((nextMachine || rawMachine) as any),
       ticketsByMember,
     });

@@ -116,6 +116,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (machineIndex === 19 && Array.isArray((machine as any).seesawUsedWeights) && (machine as any).seesawUsedWeights.length >= 3) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: `[${machineIndex + 1}번 가챠판] ${machineLabel}의 자석 추가 모두 소진되어 리필 대기 중입니다. 다른 가챠판을 이용하거나 리필을 기다려주세요!`,
+        },
+        { status: 400 }
+      );
+    }
+
     if (!Array.isArray(machine.items) || machine.items.length === 0) {
       return NextResponse.json(
         {

@@ -23,10 +23,11 @@ export async function GET(request: NextRequest) {
   const member = isMemberName(memberRaw) ? memberRaw : MEMBERS[0].name;
   const today = kstDate();
 
-  const [ops, allProfiles, recentLogs, ticketsByMember, avSol, profile] = await Promise.all([
+  const [ops, allProfiles, recentLogs, rawNotices, ticketsByMember, avSol, profile] = await Promise.all([
     getGachaMachineOps(db),
     db.collection('ycha_profiles').find({}).toArray(),
-    db.collection('ycha_logs').find({}).sort({ createdAt: -1 }).limit(24).toArray(),
+    db.collection('ycha_logs').find({}).sort({ createdAt: -1 }).limit(30).toArray(),
+    db.collection('ycha_notices').find({}).sort({ pinned: -1, createdAt: -1 }).limit(20).toArray(),
     getAllMemberTicketBalances(db),
     getMemberAvailableSol(db, member),
     getOrInitYchaProfile(db, member),
@@ -34,17 +35,23 @@ export async function GET(request: NextRequest) {
 
   const profByMember = new Map((allProfiles as any[]).map((p) => [String(p._id), p]));
   const totalCards = YCHA_CARDS.length;
+  const cardTierById = new Map(YCHA_CARDS.map((c) => [c.id, c.tier]));
   const ranking = MEMBERS.map((m) => {
     const p: any = profByMember.get(m.name);
     const cardsMap = p?.cards || {};
     const kinds = Object.values(cardsMap).filter((v: any) => (v?.count || 0) > 0).length;
     const xrCount = Object.values(cardsMap).filter((v: any) => (v?.count || 0) >= 10).length;
+    const lrCount = Object.keys(cardsMap).filter((id) => (cardsMap[id]?.count || 0) > 0 && cardTierById.get(id) === 'LR').length;
+    const urCount = Object.keys(cardsMap).filter((id) => (cardsMap[id]?.count || 0) > 0 && cardTierById.get(id) === 'UR').length;
     return {
       member: m.name,
       kinds,
       total: totalCards,
       pct: Math.round((kinds / Math.max(1, totalCards)) * 100),
       xrCount,
+      lrCount,
+      urCount,
+      solSpent: Number(p?.totalSolSpent) || 0,
       packs: Number(p?.totalPacksOpened) || 0,
       challengeBest: Number(p?.challengeBestScore) || 0,
       equippedTitleId: p?.equippedTitleId || null,
@@ -84,6 +91,13 @@ export async function GET(request: NextRequest) {
     unlockedAchIds,
     sets,
     ranking,
+    notices: (rawNotices as any[]).map((n) => ({
+      id: String(n.id || n._id),
+      title: String(n.title || ''),
+      body: String(n.body || ''),
+      pinned: Boolean(n.pinned),
+      createdAt: Number(n.createdAt) || 0,
+    })),
     recentLogs: (recentLogs as any[]).map((l) => ({
       id: String(l._id),
       member: l.member,

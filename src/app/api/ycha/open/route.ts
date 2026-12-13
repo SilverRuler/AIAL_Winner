@@ -2,7 +2,7 @@ import { randomInt } from 'crypto';
 import { NextRequest } from 'next/server';
 import { getDatabase } from '@/lib/mongodb';
 import { arcadeAuth, jsonNoStore, kstDate } from '@/lib/arcade';
-import { acquireMemberSolLock, getGachaMachineOps, recordGachaLog, releaseMemberSolLock } from '@/lib/gachaServer';
+import { acquireMemberSolLock, getGachaMachineOps, getTelegramConfig, recordGachaLog, releaseMemberSolLock } from '@/lib/gachaServer';
 import {
   YCHA_CARDS,
   YCHA_GUARANTEE_NEW_COST,
@@ -237,6 +237,43 @@ export async function POST(request: NextRequest) {
         meta: { mode, packsDelta, solSpent, topTier: bestCard.card.tier, topCard: bestCard.card.name },
         createdAt: now,
       }).catch(() => {});
+    }
+
+    if (mode === "sol_pack" && drawn.length > 0) {
+      const { token: teleToken, chatId: teleChatId } = getTelegramConfig();
+      if (teleToken && teleChatId) {
+        const packDef = YCHA_PACKS.find((p) => p.key === String(body?.packId || "all"));
+        const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        const order = ["LR", "UR", "SSR", "SR", "R", "N"];
+        const tierCounts = order
+          .map((t) => {
+            const n = drawn.filter((d) => d.card.tier === t).length;
+            return n > 0 ? `${t}×${n}` : null;
+          })
+          .filter(Boolean)
+          .join(" · ");
+        const xrHits = drawn.filter((d) => d.justXr).map((d) => d.card.name);
+        const extraLines = [
+          xrHits.length > 0 ? `🖤 <b>XR 각성:</b> ${esc(xrHits.join(", "))}` : null,
+          newlyCompletedSets.length > 0 ? `🏅 <b>세트 완성:</b> ${esc(newlyCompletedSets.map((s) => s.name).join(", "))}` : null,
+        ].filter(Boolean).join("\n");
+        const kstNow = new Date(now + 9 * 3600_000).toISOString().replace("T", " ").slice(0, 19);
+        const tgText =
+          `🃏 <b>[Y챠 카드 개봉 알림]</b>\n` +
+          `━━━━━━━━━━━━━━━━━━\n` +
+          `👤 <b>플레이어:</b> ${esc(member)}\n` +
+          `📦 <b>개봉 팩:</b> ${esc(packDef?.title || "카드 팩")} ${packsDelta}팩 (${drawn.length}장 · ${solSpent} SOL)\n` +
+          `✨ <b>최고 카드:</b> [${bestCard.card.tier}] ${esc(bestCard.card.name)} (${esc(bestCard.card.subs)})\n` +
+          `📊 <b>등급 분포:</b> ${esc(tierCounts)}\n` +
+          (extraLines ? `${extraLines}\n` : "") +
+          `⏰ ${kstNow} (KST)`;
+        await fetch(`https://api.telegram.org/bot${teleToken}/sendMessage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chat_id: teleChatId, text: tgText, parse_mode: "HTML" }),
+          signal: AbortSignal.timeout(4000),
+        }).catch(() => {});
+      }
     }
 
     const updatedSol = await getMemberAvailableSol(db, member);

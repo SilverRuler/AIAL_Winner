@@ -799,6 +799,8 @@ export async function getOrInitMachineState(
           slotIndex: machineIndex,
           machineLabel,
           items: freshBoxes,
+          seesawUsedWeights: [],
+          clearedMagnetBalls: [],
           lock: clearedLock,
           lastActionSummary: autoSummary,
           lastAutoResetSlot: latestCp.key,
@@ -834,6 +836,8 @@ export async function getOrInitMachineState(
         lastPlayedBy: autoUpdated.lastPlayedBy || null,
         lastPlayedAt: autoUpdated.lastPlayedAt || null,
         lastActionSummary: autoUpdated.lastActionSummary || autoSummary,
+        seesawUsedWeights: Array.isArray(autoUpdated.seesawUsedWeights) ? autoUpdated.seesawUsedWeights : [],
+        clearedMagnetBalls: Array.isArray(autoUpdated.clearedMagnetBalls) ? autoUpdated.clearedMagnetBalls : [],
         resetCount: autoUpdated.resetCount || 0,
         updatedAt: autoUpdated.updatedAt || now,
       };
@@ -856,6 +860,8 @@ export async function getOrInitMachineState(
     lastPlayedBy: existing.lastPlayedBy || null,
     lastPlayedAt: existing.lastPlayedAt || null,
     lastActionSummary: existing.lastActionSummary || null,
+    seesawUsedWeights: Array.isArray(existing.seesawUsedWeights) ? existing.seesawUsedWeights : [],
+    clearedMagnetBalls: Array.isArray(existing.clearedMagnetBalls) ? existing.clearedMagnetBalls : [],
     resetCount: existing.resetCount || 0,
     updatedAt: existing.updatedAt || now,
   };

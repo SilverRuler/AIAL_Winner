@@ -42,6 +42,8 @@ export interface GachaMachineState {
   lastPlayedBy?: string | null;
   lastPlayedAt?: number | null;
   lastActionSummary?: string | null;
+  seesawUsedWeights?: number[];
+  clearedMagnetBalls?: number[];
   resetCount: number;
   updatedAt: number;
 }

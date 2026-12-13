@@ -6,11 +6,8 @@ import {
   GACHA_TOTAL_SLOTS,
   getMachineDocId,
   getMachineLabel,
-  isPlushSlot,
-  isBigCraneSlot,
-  BIG_CRANE_COUNT,
+  getMachineFullItemCount,
   normalizeMachineIndex,
-  PLUSH_MOUND_COUNT,
 } from '@/constants/gacha';
 import {
   getAllMachineStates,
@@ -59,8 +56,11 @@ export async function POST(request: NextRequest) {
       const machineLabel = getMachineLabel(idx);
       const existing = (await col.findOne({ _id: docId as any })) as any;
       const existingCount = Array.isArray(existing?.items) ? existing.items.length : 0;
-      const targetFullCount = isBigCraneSlot(idx) ? BIG_CRANE_COUNT : isPlushSlot(idx) ? PLUSH_MOUND_COUNT : 1; // 12-06 대형 인형 크레인은 4개
-      if (existingCount >= targetFullCount) continue;
+      const targetFullCount = getMachineFullItemCount(idx);
+      const hasUsedProps =
+        (idx === 19 && Array.isArray(existing?.seesawUsedWeights) && existing.seesawUsedWeights.length > 0) ||
+        (idx === 20 && Array.isArray(existing?.clearedMagnetBalls) && existing.clearedMagnetBalls.length > 0);
+      if (existingCount >= targetFullCount && !hasUsedProps) continue;
 
       const freshItems = createSingleMachineItems(idx, now + idx * 10);
       const summary = `📦 운영자(관리자)가 [${idx + 1}번 가챠판] ${machineLabel}을(를) 새로 리필했습니다!`;
@@ -74,6 +74,8 @@ export async function POST(request: NextRequest) {
             slotIndex: idx,
             machineLabel,
             items: freshItems,
+            seesawUsedWeights: [],
+            clearedMagnetBalls: [],
             lock: clearedLock,
             lastActionSummary: summary,
             updatedAt: now,

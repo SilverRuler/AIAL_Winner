@@ -943,6 +943,8 @@ export async function POST(request: NextRequest) {
               slotIndex: idx,
               machineLabel,
               items: freshItems,
+              seesawUsedWeights: [],
+              clearedMagnetBalls: [],
               lock: clearedLock,
               lastActionSummary: summary,
               updatedAt: now,

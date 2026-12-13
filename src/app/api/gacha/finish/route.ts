@@ -41,7 +41,7 @@ function normalizeQuat(q: unknown, fallback: [number, number, number, number]): 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { turnId, member, updatedItems, wonItemIds, machineIndex: rawMachineIndex, cid } = body || {};
+    const { turnId, member, updatedItems, wonItemIds, machineIndex: rawMachineIndex, cid, seesawUsedWeights, clearedMagnetBalls } = body || {};
 
     if (!turnId || !member) {
       return NextResponse.json(
@@ -319,11 +319,22 @@ export async function POST(request: NextRequest) {
           expiresAt: null,
         };
 
+    const sanitizedSeesawUsed =
+      machineIndex === 19 && Array.isArray(seesawUsedWeights)
+        ? Array.from(new Set(seesawUsedWeights.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < 3))).sort((a, b) => a - b)
+        : undefined;
+    const sanitizedClearedBalls =
+      machineIndex === 20 && Array.isArray(clearedMagnetBalls)
+        ? Array.from(new Set(clearedMagnetBalls.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < 10))).sort((a, b) => a - b)
+        : undefined;
+
     const nextMachine = await col.findOneAndUpdate(
       { _id: docId as any },
       {
         $set: {
           items: remainingItems,
+          ...(sanitizedSeesawUsed !== undefined ? { seesawUsedWeights: sanitizedSeesawUsed } : {}),
+          ...(sanitizedClearedBalls !== undefined ? { clearedMagnetBalls: sanitizedClearedBalls } : {}),
           lock: nextLock,
           lastPlayedBy: member,
           lastPlayedAt: now,

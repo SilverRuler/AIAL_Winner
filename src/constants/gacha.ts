@@ -85,8 +85,8 @@ export const GACHA_SLOT_BOX_DIMS = [
   { w: 0.52, h: 0.40, d: 0.52, mass: 1.20 }, // #17 기믹 크레인 (대표값 · 실제 규격은 자리별 기믹)
   { w: 2.997, h: 1.15, d: 4.5, mass: 3.0 }, // #18 보아 핸콕 — 12-07 줄 끊기: 매달린 대형 인형 1개 (×0.75: 폭 약 2.2 · 키 약 3.4)
   { w: 3.119, h: 1.15, d: 4.5, mass: 3.0 }, // #19 알베도 — 12-07 줄 끊기
-  { w: 0.56, h: 0.50, d: 0.56, mass: 0.90 }, // #20 아스카(시소) — 지렛대 추 낙하 뽑기
-  { w: 0.42, h: 0.42, d: 0.42, mass: 0.55 }, // #21 오리히메(자석) — 전자석 자력 캡슐 뽑기
+  { w: 0.36, h: 0.24, d: 0.36, mass: 0.85 }, // #20 아스카(시소) — 지렛대 추 낙하 뽑기
+  { w: 0.40, h: 0.36, d: 0.40, mass: 0.55 }, // #21 오리히메(자석) — 전자석 자력 캡슐 뽑기
 ] as const;
 
 /** #16 회전판 크레인: 인형 기계와 같은 4집게 + 천천히 도는 원판 위의 인형 5개 */
@@ -373,31 +373,32 @@ export function getPlushMoundPose(
     };
   }
   if (isSeesawSlot(safeSlot)) {
-    // #20 아스카(시소): 시소 오른쪽 발판 위 3개 배치 (쇠추를 왼쪽에 떨어트리면 튕겨서 WIN 배출구로 낙하)
+    // #20 아스카(시소): 시소 오른쪽 발사대 위 3개 배치 (쇠추를 왼쪽 DROP 존에 떨어트리면 튕겨서 WIN 배출구로 낙하)
     const SEESAW_SEATS: Array<[number, number, number]> = [
-      [1.12, PLUSH_FLOOR_Y + 0.68, 0.42],
-      [1.18, PLUSH_FLOOR_Y + 0.68, 0.88],
-      [0.82, PLUSH_FLOOR_Y + 0.68, 0.65],
+      [1.26, Number((PLUSH_FLOOR_Y + 0.45).toFixed(3)), 0.14],
+      [1.26, Number((PLUSH_FLOOR_Y + 0.45).toFixed(3)), 0.56],
+      [0.88, Number((PLUSH_FLOOR_Y + 0.50).toFixed(3)), 0.36],
     ];
     const k = ((Math.floor(seatIndex || 0) % SEESAW_SEATS.length) + SEESAW_SEATS.length) % SEESAW_SEATS.length;
+    const halfTilt = -0.07;
     return {
       position: SEESAW_SEATS[k],
-      quaternion: [0, 0, 0, 1],
+      quaternion: [0, 0, Number(Math.sin(halfTilt).toFixed(4)), Number(Math.cos(halfTilt).toFixed(4))],
     };
   }
   if (isMagnetSlot(safeSlot)) {
-    // #21 오리히메(자석): 바닥 5곳에 자석 캡슐 배치 (쇠구슬 방해물 사이)
+    // #21 오리히메(자석): 바닥 5곳에 금속 자석 캡슐 배치 (쇠구슬 함정 사이)
     const MAGNET_SEATS: Array<[number, number]> = [
-      [-0.95, -1.05],
-      [0.35, -1.10],
-      [1.15, -0.45],
-      [0.35, 0.28],
-      [1.05, 0.95],
+      [-1.02, -1.08],
+      [0.22, -1.14],
+      [1.14, -0.60],
+      [0.28, 0.24],
+      [1.06, 1.02],
     ];
     const k = ((Math.floor(seatIndex || 0) % MAGNET_SEATS.length) + MAGNET_SEATS.length) % MAGNET_SEATS.length;
     const [mx, mz] = MAGNET_SEATS[k];
     return {
-      position: [mx, Number((PLUSH_FLOOR_Y + 0.24).toFixed(3)), mz],
+      position: [mx, Number((PLUSH_FLOOR_Y + 0.19).toFixed(3)), mz],
       quaternion: [0, 0, 0, 1],
     };
   }

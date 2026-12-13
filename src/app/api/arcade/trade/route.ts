@@ -139,22 +139,30 @@ const effectiveValueOf = (pf: any, px: (s: string) => number, fxRate: number, t:
   return valueOf(pf, px, fxRate, sAl) - (t < NEXT_WEEK_START_MS ? sAl * fxRate : 0);
 };
 
+const isPersistentMode = (t = Date.now()) => t >= NEXT_WEEK_START_MS;
+const portfolioIdOf = (seasonId: string, member: string, t = Date.now()) =>
+  isPersistentMode(t) ? `persistent__${member}` : `${seasonId}__${member}`;
+
 async function settlePrevSeason(db: Db, now: number) {
   const thisStart = kstWeekStart(now);
-  const prevId = kstWeekId(thisStart - 3600_000);
+  const prevT = thisStart - 3600_000;
+  const prevId = kstWeekId(prevT);
   if (await db.collection('mock_seasons').findOne({ _id: prevId as any })) return;
-  const pfs = (await db.collection('mock_portfolios').find({ seasonId: prevId }).toArray()) as any[];
+  const prevWasPersistent = isPersistentMode(prevT);
+  const pfs = (await db
+    .collection('mock_portfolios')
+    .find(prevWasPersistent ? { seasonId: 'persistent', weekId: prevId } : { seasonId: prevId })
+    .toArray()) as any[];
   const close = pfs.length ? await getCloseAt(thisStart - 1000) : {};
   if (!close) return; // 시세를 못 받으면 다음 기회에
   const { fxRate } = await getMarketSnapshot();
-  const prevT = thisStart - 3600_000;
   const prevSeedAi = seedAiFor(prevT);
   const ranking = pfs
-    .filter((p) => (p.tradeCount || 0) > 0)
+    .filter((p) => ((prevWasPersistent ? p.weekTradeCount : p.tradeCount) || 0) > 0)
     .map((p) => ({
       member: p.member as string,
       value: Math.round(effectiveValueOf(p, (s) => (close as any)[s] || 0, fxRate, prevT)),
-      base: prevSeedAi,
+      base: prevWasPersistent ? Math.max(10_000, Number(p.weekStartValue) || prevSeedAi) : prevSeedAi,
     }))
     .sort((a, b) => b.value / b.base - a.value / a.base)
     .map((r, i) => ({ member: r.member, value: r.value, rank: i + 1, pct: Math.round((r.value / r.base - 1) * 10000) / 100, reward: REWARDS[i] || 0 }));
@@ -205,31 +213,58 @@ async function getAvailableSol(db: Db, member: string): Promise<number> {
   return Math.max(0, roundSol(totalWon - totalApplied - totalExchanged));
 }
 
-async function getPortfolio(db: Db, seasonId: string, member: string) {
-  const _id = `${seasonId}__${member}`;
+async function getPortfolio(db: Db, seasonId: string, member: string, px?: (s: string) => number, fxRate = DEFAULT_FX_RATE) {
   const now = Date.now();
+  const persistent = isPersistentMode(now);
+  const _id = portfolioIdOf(seasonId, member, now);
   const curSeedAi = seedAiFor(now);
   const curSeedAl = seedAlFor(now);
   await db.collection('mock_portfolios').updateOne(
     { _id: _id as any },
-    { $setOnInsert: { seasonId, member, cash: curSeedAi, alCash: curSeedAl, holdings: {}, tradeCount: 0, createdAt: now } },
+    {
+      $setOnInsert: {
+        seasonId: persistent ? 'persistent' : seasonId,
+        weekId: seasonId,
+        member,
+        cash: curSeedAi,
+        alCash: curSeedAl,
+        holdings: {},
+        shorts: {},
+        weekStartValue: curSeedAi,
+        weekTradeCount: 0,
+        tradeCount: 0,
+        createdAt: now,
+      },
+    },
     { upsert: true }
   );
-  // 기존 유저 중 alCash 필드가 없는 경우 기본 AL 1회 지급
-  await db.collection('mock_portfolios').updateOne(
-    { _id: _id as any, alCash: { $exists: false } },
-    { $set: { alCash: curSeedAl } }
-  );
-  return (await db.collection('mock_portfolios').findOne({ _id: _id as any })) as any;
+  if (!persistent) {
+    await db.collection('mock_portfolios').updateOne(
+      { _id: _id as any, alCash: { $exists: false } },
+      { $set: { alCash: curSeedAl } }
+    );
+  }
+  const doc = (await db.collection('mock_portfolios').findOne({ _id: _id as any })) as any;
+  if (persistent && doc && doc.weekId !== seasonId && px) {
+    await settlePrevSeason(db, now).catch(() => {});
+    const rolloverVal = Math.max(10_000, Math.round(valueOf(doc, px, fxRate, 0)));
+    await db.collection('mock_portfolios').updateOne(
+      { _id: _id as any, weekId: { $ne: seasonId } },
+      { $set: { weekId: seasonId, weekStartValue: rolloverVal, weekTradeCount: 0 } }
+    );
+    return (await db.collection('mock_portfolios').findOne({ _id: _id as any })) as any;
+  }
+  return doc;
 }
 
 export async function GET(request: NextRequest) {
   const db = await getDatabase();
   if (!db) return jsonNoStore({ success: false, message: 'DB 연결 실패' }, 500);
   const now = Date.now();
+  const persistent = isPersistentMode(now);
   const curSeedAi = seedAiFor(now);
   const curSeedAl = seedAlFor(now);
-  settlePrevSeason(db, now).catch((e) => console.warn('mock settle failed', e));
+  await settlePrevSeason(db, now).catch((e) => console.warn('mock settle failed', e));
   const sp = new URL(request.url).searchParams;
   const member = sp.get('member') || '';
   const cid = sp.get('cid') || '';
@@ -237,26 +272,55 @@ export async function GET(request: NextRequest) {
   const admin = isAdminAuthorized(request);
   const self = isMemberName(member) && (admin || (isValidClientId(cid) && isClaimedBy(member, cid))) ? member : '';
   const seasonId = kstWeekId(now);
-  // 기존 시즌 포트폴리오에 alCash 미지급 문서가 있으면 일괄 기본 AL 보정
-  await db.collection('mock_portfolios').updateMany(
-    { seasonId, alCash: { $exists: false } },
-    { $set: { alCash: curSeedAl } }
-  );
-  const [snap, all, last, trades, suspended, availableSol] = await Promise.all([
+  if (!persistent) {
+    await db.collection('mock_portfolios').updateMany(
+      { seasonId, alCash: { $exists: false } },
+      { $set: { alCash: curSeedAl } }
+    );
+  }
+  const queryFilter = persistent ? { seasonId: 'persistent' } : { seasonId };
+  const [snap, allRaw, last, trades, suspended, availableSol] = await Promise.all([
     getMarketSnapshot(),
-    db.collection('mock_portfolios').find({ seasonId }).toArray(),
+    db.collection('mock_portfolios').find(queryFilter).toArray(),
     db.collection('mock_seasons').find({}).sort({ settledAt: -1 }).limit(1).toArray(),
-    self ? db.collection('mock_trades').find({ seasonId, member: self }, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(15).toArray() : [],
+    self
+      ? db
+          .collection('mock_trades')
+          .find(persistent ? { member: self } : { seasonId, member: self }, { projection: { _id: 0 } })
+          .sort({ createdAt: -1 })
+          .limit(15)
+          .toArray()
+      : [],
     arcadeSuspended(db, 'trade'),
     self ? getAvailableSol(db, self) : Promise.resolve(0),
   ]);
   const { data: prices, fxRate } = snap;
-  const totalSeedAi = curSeedAi;
   const px = (s: string) => prices[s]?.price || 0;
-  const ranking = (all as any[])
-    .map((p) => ({ member: p.member, value: Math.round(effectiveValueOf(p, px, fxRate, now)), tradeCount: p.tradeCount || 0 }))
-    .sort((a, b) => b.value - a.value)
-    .map((r) => ({ ...r, pct: Math.round((r.value / totalSeedAi - 1) * 10000) / 100 }));
+  let all = allRaw as any[];
+  if (persistent) {
+    // 새 주가 시작됐으면 현금·포지션은 유지한 채 주간 기준점만 롤오버
+    let rolled = false;
+    for (const p of all) {
+      if (p.weekId !== seasonId) {
+        const rolloverVal = Math.max(10_000, Math.round(valueOf(p, px, fxRate, 0)));
+        await db.collection('mock_portfolios').updateOne(
+          { _id: p._id as any, weekId: { $ne: seasonId } },
+          { $set: { weekId: seasonId, weekStartValue: rolloverVal, weekTradeCount: 0 } }
+        );
+        rolled = true;
+      }
+    }
+    if (rolled) all = (await db.collection('mock_portfolios').find(queryFilter).toArray()) as any[];
+  }
+  const ranking = all
+    .map((p) => {
+      const val = Math.round(effectiveValueOf(p, px, fxRate, now));
+      const base = persistent ? Math.max(10_000, Number(p.weekStartValue) || curSeedAi) : curSeedAi;
+      const tCount = persistent ? (p.weekTradeCount || 0) : (p.tradeCount || 0);
+      return { member: p.member, value: val, base, tradeCount: tCount };
+    })
+    .sort((a, b) => b.value / b.base - a.value / a.base)
+    .map((r) => ({ member: r.member, value: r.value, tradeCount: r.tradeCount, pct: Math.round((r.value / r.base - 1) * 10000) / 100 }));
   const canSee = (m: string) => admin || (!!self && m === self);
   const rankingOut = ranking.map((r) => {
     if (!canSee(r.member)) return r;
@@ -277,8 +341,9 @@ export async function GET(request: NextRequest) {
     });
   }
   // 리더보드용 평가액 및 수익률 기록 (가볍게, 실패 무시)
-  for (const r of ranking) db.collection('mock_portfolios').updateOne({ _id: `${seasonId}__${r.member}` as any }, { $set: { lastValue: r.value, lastPct: r.pct } }).catch(() => {});
-  const mine = self ? ((all as any[]).find((p) => p.member === self) || { cash: curSeedAi, alCash: curSeedAl, holdings: {}, shorts: {}, tradeCount: 0 }) : null;
+  for (const r of ranking) db.collection('mock_portfolios').updateOne({ _id: portfolioIdOf(seasonId, r.member, now) as any }, { $set: { lastValue: r.value, lastPct: r.pct } }).catch(() => {});
+  const mine = self ? ((all as any[]).find((p) => p.member === self) || { cash: curSeedAi, alCash: curSeedAl, weekStartValue: curSeedAi, holdings: {}, shorts: {}, tradeCount: 0 }) : null;
+  const mySeed = persistent && mine ? Math.max(10_000, Number(mine.weekStartValue) || curSeedAi) : curSeedAi;
   const pAt = Math.max(0, ...SYMBOLS.map((s) => prices[s]?.at || 0));
   return jsonNoStore({
     success: true,
@@ -286,7 +351,7 @@ export async function GET(request: NextRequest) {
     suspended,
     seasonId,
     seasonEndsAt: kstWeekStart(now) + 7 * 86_400_000,
-    seed: totalSeedAi,
+    seed: mySeed,
     seedAi: curSeedAi,
     seedAl: curSeedAl,
     fxRate,
@@ -350,8 +415,9 @@ export async function POST(request: NextRequest) {
   const seasonId = kstWeekId(now);
   const snap = await getMarketSnapshot();
   const { data: prices, fxRate } = snap;
-  const pf = await getPortfolio(db, seasonId, member);
-  const _id = `${seasonId}__${member}`;
+  const px = (s: string) => prices[s]?.price || 0;
+  const pf = await getPortfolio(db, seasonId, member, px, fxRate);
+  const _id = portfolioIdOf(seasonId, member, now);
 
   // 환전 (AI <-> AL, SOL -> AI)
   if (body?.side === 'EXCHANGE') {
@@ -390,7 +456,7 @@ export async function POST(request: NextRequest) {
         });
         await db.collection('mock_portfolios').updateOne(
           { _id: _id as any },
-          { $inc: { cash: gainAi }, $set: { updatedAt: now } }
+          { $inc: { cash: gainAi, weekStartValue: gainAi }, $set: { updatedAt: now } }
         );
         await recordGachaLog(db, {
           type: 'trade' as any,
@@ -455,7 +521,7 @@ export async function POST(request: NextRequest) {
     total = amt;
     const r = await db.collection('mock_portfolios').updateOne(
       { _id: _id as any, [cashField]: { $gte: amt }, ...cooldownFilter },
-      { $inc: { [cashField]: -amt, [`${book}.${sym}.qty`]: qty, [`${book}.${sym}.cost`]: spend, tradeCount: 1 }, $set: { [`${book}.${sym}.lastAt`]: now, updatedAt: now } }
+      { $inc: { [cashField]: -amt, [`${book}.${sym}.qty`]: qty, [`${book}.${sym}.cost`]: spend, tradeCount: 1, weekTradeCount: 1 }, $set: { [`${book}.${sym}.lastAt`]: now, updatedAt: now } }
     );
     if (!r.modifiedCount) return jsonNoStore({ success: false, message: `${unitLabel} 현금이 부족하거나 방금 거래했어요.` }, 409);
   } else {
@@ -469,7 +535,7 @@ export async function POST(request: NextRequest) {
     total = usd ? Math.floor(rawTotal * 100) / 100 : Math.floor(rawTotal);
     const r = await db.collection('mock_portfolios').updateOne(
       { _id: _id as any, [`${book}.${sym}.qty`]: h.qty, ...cooldownFilter },
-      { $inc: { [cashField]: total, [`${book}.${sym}.qty`]: -qty, [`${book}.${sym}.cost`]: -costPart, tradeCount: 1 }, $set: { [`${book}.${sym}.lastAt`]: now, updatedAt: now } }
+      { $inc: { [cashField]: total, [`${book}.${sym}.qty`]: -qty, [`${book}.${sym}.cost`]: -costPart, tradeCount: 1, weekTradeCount: 1 }, $set: { [`${book}.${sym}.lastAt`]: now, updatedAt: now } }
     );
     if (!r.modifiedCount) return jsonNoStore({ success: false, message: '방금 다른 주문이 처리됐어요. 다시 시도하세요.' }, 409);
   }

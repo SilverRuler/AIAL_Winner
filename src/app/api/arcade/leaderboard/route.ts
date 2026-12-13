@@ -27,11 +27,12 @@ export async function GET(request: NextRequest) {
     period === 'week' ? kstWeekStart(now) : period === 'month' ? kstToEpoch(`${today.slice(0, 7)}-01`, 0) : 0;
   const sinceDate = since ? kstDate(since) : '0000-00-00';
 
+  const isPersistent = now >= Date.parse('2026-12-14T00:00:00+09:00');
   const [meals, wins, bets, portfolios] = await Promise.all([
     db.collection('meals').find({ date: { $gte: sinceDate } }, { projection: { member: 1, isWinner: 1, score: 1 } }).toArray(),
     db.collection('gacha_wins').find({ createdAt: { $gte: since } }, { projection: { member: 1, rewardAmount: 1, rewardType: 1 } }).toArray(),
     db.collection('prediction_bets').find({ createdAt: { $gte: since }, settled: true }, { projection: { member: 1, hit: 1, payout: 1, amount: 1 } }).toArray(),
-    db.collection('mock_portfolios').find({ seasonId: kstWeekId(now) }, { projection: { member: 1, lastValue: 1, lastPct: 1, alCash: 1, tradeCount: 1 } }).toArray(),
+    db.collection('mock_portfolios').find(isPersistent ? { seasonId: 'persistent', weekId: kstWeekId(now) } : { seasonId: kstWeekId(now) }, { projection: { member: 1, lastValue: 1, lastPct: 1, alCash: 1, tradeCount: 1, weekTradeCount: 1 } }).toArray(),
   ]);
   const names = MEMBERS.map((m) => m.name);
   const rank = (val: (n: string) => number | null, fmt: (v: number) => string) =>
@@ -52,7 +53,8 @@ export async function GET(request: NextRequest) {
   const hits = (n: string) => bets.filter((b: any) => b.member === n && b.hit).length;
   const trade = (n: string) => {
     const pf = portfolios.find((x: any) => x.member === n) as any;
-    if (!pf || !pf.tradeCount || !pf.lastValue) return null;
+    const tc = isPersistent ? pf?.weekTradeCount : pf?.tradeCount;
+    if (!pf || !tc || !pf.lastValue) return null;
     if (typeof pf.lastPct === 'number') return pf.lastPct + 1000;
     const base = pf.alCash !== undefined ? 10_000_000 + Number(pf.alCash) * 1350 : 10_000_000;
     return Math.round((pf.lastValue / base - 1) * 10000) / 100 + 1000; // 양수로 정렬하려고 +1000 (표시는 fmt 에서)

@@ -44,10 +44,10 @@ export const GACHA_PHYSICS = {
   LOCK_TTL_MS: 25 * 1000,
 };
 
-export const GACHA_SLOT_X = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const;
-export const GACHA_TOTAL_SLOTS = 19; // 12-06: #18 보아 핸콕(크레인) · #19 알베도(크레인) 대형 인형 크레인 추가
+export const GACHA_SLOT_X = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const;
+export const GACHA_TOTAL_SLOTS = 21; // 12-13: #20 아스카(시소) · #21 오리히메(자석) 추가
 export const GACHA_MACHINE_COUNT = GACHA_TOTAL_SLOTS;
-export const GACHA_ALL_SLOT_INDICES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] as const;
+export const GACHA_ALL_SLOT_INDICES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] as const;
 
 export type GachaMachineCategory = 'figure' | 'plush' | 'pusher' | 'capsule' | 'special';
 
@@ -85,6 +85,8 @@ export const GACHA_SLOT_BOX_DIMS = [
   { w: 0.52, h: 0.40, d: 0.52, mass: 1.20 }, // #17 기믹 크레인 (대표값 · 실제 규격은 자리별 기믹)
   { w: 2.997, h: 1.15, d: 4.5, mass: 3.0 }, // #18 보아 핸콕 — 12-07 줄 끊기: 매달린 대형 인형 1개 (×0.75: 폭 약 2.2 · 키 약 3.4)
   { w: 3.119, h: 1.15, d: 4.5, mass: 3.0 }, // #19 알베도 — 12-07 줄 끊기
+  { w: 0.56, h: 0.50, d: 0.56, mass: 0.90 }, // #20 아스카(시소) — 지렛대 추 낙하 뽑기
+  { w: 0.42, h: 0.42, d: 0.42, mass: 0.55 }, // #21 오리히메(자석) — 전자석 자력 캡슐 뽑기
 ] as const;
 
 /** #16 회전판 크레인: 인형 기계와 같은 4집게 + 천천히 도는 원판 위의 인형 5개 */
@@ -97,9 +99,19 @@ export function isGimmickSlot(slotIndex: number): boolean {
   return slotIndex === 16;
 }
 
-/** 신규 특수 기계(#16 회전판 · #17 기믹) — 로직은 인형 기계(isPlushSlot)와 동일, 탭만 따로 */
+/** #20 아스카(시소): 지렛대(시소) + 무거운 쇠추 낙하 반동 뽑기 */
+export function isSeesawSlot(slotIndex: number): boolean {
+  return slotIndex === 19;
+}
+
+/** #21 오리히메(자석): 전자석 헤드로 금속 캡슐/쇠구슬 낚시 뽑기 */
+export function isMagnetSlot(slotIndex: number): boolean {
+  return slotIndex === 20;
+}
+
+/** 신규 특수 기계(#16 회전판 · #17 기믹 · #20 아스카(시소) · #21 오리히메(자석)) */
 export function isSpecialSlot(slotIndex: number): boolean {
-  return isTurntableSlot(slotIndex) || isGimmickSlot(slotIndex);
+  return isTurntableSlot(slotIndex) || isGimmickSlot(slotIndex) || isSeesawSlot(slotIndex) || isMagnetSlot(slotIndex);
 }
 
 /** 🧸 12-06 대형 인형 크레인 (#18 보아 핸콕 · #19 알베도): 인형 기계와 같은 4집게, 사람만 한 인형 4개로 꽉 찬 기계 */
@@ -187,7 +199,8 @@ export const PUSHER_TOTAL_COUNT = PUSHER_DECK_COUNT + PUSHER_PIT_COUNT; // 28개
 export const PUSHER_CAPSULE_RADIUS = 0.165;
 export const PUSHER_CAPSULE_HEIGHT = 0.28;
 export const PUSHER_DECK_Y = 0.36;           // 밀판 하단 고정 선반 윗면 Y
-export const PUSHER_DECK_FRONT_Z = 0.519; // 12-07 밑판 +5%. (이전 0.405)    // 2026-12-06 밑판 길이 -20% (뒤 끝 -1.88 고정, 길이 2.856→2.285, 앞 끝 0.976→0.405). 이 Z를 넘어가면 좌전방 WIN 배출구로 낙하
+export const PUSHER_DECK_FRONT_Z = 0.519;    // 12-07 밑판 +5% (2.285→2.399, 앞 끝 0.405→0.519).
+// (이전) PUSHER_DECK_FRONT_Z = 0.405;    // 2026-12-06 밑판 길이 -20% (뒤 끝 -1.88 고정, 길이 2.856→2.285, 앞 끝 0.976→0.405). 이 Z를 넘어가면 좌전방 WIN 배출구로 낙하
 export const PUSHER_BARRICADE_X = -0.41;     // 좌측 밀판·투입구 vs 우측 캡슐존 사이 ㅣ 바리케이트
 export const PUSHER_BARRICADE_H = 1.24;
 export const PUSHER_SLIDER_WIDTH = 1.24;
@@ -217,9 +230,14 @@ export function getPokemonCapsuleInfo(seatIndex: number, label?: string) {
   return POKEMON_CAPSULE_TYPES[idx];
 }
 
+export const SEESAW_PRIZE_COUNT = 3;
+export const MAGNET_PRIZE_COUNT = 5;
+
 export function getMachineFullItemCount(slotIndex: number): number {
   if (isPusherSlot(slotIndex)) return PUSHER_TOTAL_COUNT;
   if (isBigCraneSlot(slotIndex)) return BIG_CRANE_COUNT;
+  if (isSeesawSlot(slotIndex)) return SEESAW_PRIZE_COUNT;
+  if (isMagnetSlot(slotIndex)) return MAGNET_PRIZE_COUNT;
   if (isPlushSlot(slotIndex)) return PLUSH_MOUND_COUNT;
   return 1;
 }
@@ -354,6 +372,35 @@ export function getPlushMoundPose(
       quaternion: [0, Number(Math.sin(tYaw / 2).toFixed(4)), 0, Number(Math.cos(tYaw / 2).toFixed(4))],
     };
   }
+  if (isSeesawSlot(safeSlot)) {
+    // #20 아스카(시소): 시소 오른쪽 발판 위 3개 배치 (쇠추를 왼쪽에 떨어트리면 튕겨서 WIN 배출구로 낙하)
+    const SEESAW_SEATS: Array<[number, number, number]> = [
+      [1.12, PLUSH_FLOOR_Y + 0.68, 0.42],
+      [1.18, PLUSH_FLOOR_Y + 0.68, 0.88],
+      [0.82, PLUSH_FLOOR_Y + 0.68, 0.65],
+    ];
+    const k = ((Math.floor(seatIndex || 0) % SEESAW_SEATS.length) + SEESAW_SEATS.length) % SEESAW_SEATS.length;
+    return {
+      position: SEESAW_SEATS[k],
+      quaternion: [0, 0, 0, 1],
+    };
+  }
+  if (isMagnetSlot(safeSlot)) {
+    // #21 오리히메(자석): 바닥 5곳에 자석 캡슐 배치 (쇠구슬 방해물 사이)
+    const MAGNET_SEATS: Array<[number, number]> = [
+      [-0.95, -1.05],
+      [0.35, -1.10],
+      [1.15, -0.45],
+      [0.35, 0.28],
+      [1.05, 0.95],
+    ];
+    const k = ((Math.floor(seatIndex || 0) % MAGNET_SEATS.length) + MAGNET_SEATS.length) % MAGNET_SEATS.length;
+    const [mx, mz] = MAGNET_SEATS[k];
+    return {
+      position: [mx, Number((PLUSH_FLOOR_Y + 0.24).toFixed(3)), mz],
+      quaternion: [0, 0, 0, 1],
+    };
+  }
   if (isBigCraneSlot(safeSlot)) {
     // 12-06 대형 인형 3개 (×1.5): 뒤쪽 가로로 하나 · 오른쪽 세로로 하나 · 그 위에 비스듬히 하나 (배출구 쪽은 비움)
     // [x, z, yaw°, 층]
@@ -425,6 +472,7 @@ export const GACHA_COLOR_THEMES: GachaColorTheme[] = [
   'purple', 'rose', 'cyan', 'gold', 'rose', 'rose',
   'cyan', 'cyan', 'cyan', 'purple', 'gold', 'purple', 'rose', 'gold', 'rose', 'purple', 'gold',
   'rose', 'purple', // 12-06 #18 보아 핸콕 · #19 알베도
+  'rose', 'gold',   // 12-13 #20 아스카(시소) · #21 오리히메(자석)
 ];
 
 export const GACHA_DEFAULT_REWARD_AMOUNT = 0.01;
@@ -432,10 +480,7 @@ export const GACHA_DEFAULT_REWARD_AMOUNT = 0.01;
 /**
  * 슬롯별(1번~14번) 상품 리워드 금액 (SOL)
  */
-/**
- * 💸 가챠 시즌2 (2026-12-03): 모든 SOL 리워드를 시즌1의 1/10 로 축소.
- * 표의 숫자는 시즌1 기준 그대로 두고 지급 시 이 배율을 곱한다 (scaleGachaSol).
- */
+/** 💸 가챠 시즌2 (2026-12-03): 모든 SOL 리워드 = 시즌1 × 1/10 (서버 constants/gacha.ts 와 동일) */
 export const GACHA_SOL_SCALE = 0.1;
 export const scaleGachaSol = (sol: number) => Number((sol * GACHA_SOL_SCALE).toFixed(6));
 
@@ -443,13 +488,9 @@ export const GACHA_SLOT_REWARD_AMOUNTS = [
   0.0015, 0.001, 0.0025, 0.001, 0.001, 0.002,
   0.0025, 0.001, 0.002, 0.003, 0.001, 0.0015, 0.001, 0.001, 0.005, 0.002, 0.002,
   0.0008, 0.0008, // #18 보아 핸콕 · #19 알베도 (줄 끊기, 12-07(2차): 1/10 → 시즌2 지급 0.00008 SOL)
+  0.0025, 0.0025, // #20 아스카(시소) · #21 오리히메(자석) (시즌2 지급 0.00025 SOL)
 ] as const;
 
-/**
- * 레어 상품: 기계를 새로 채울 때(초기화·정기 리셋·리필)마다 한 번 굴려서 상품 1개를 레어로 지정.
- *   - 무지개: 확률 3%, 보상 ×5 / 황금: 확률 12%, 보상 ×2 (그 외 일반)
- * 레어 여부는 서버가 정하고 클라이언트는 표시(빛나는 연출)만 한다.
- */
 export const GACHA_RARITY_TABLE = {
   rainbow: { chance: 0.03, multiplier: 5, label: '🌈 무지개' },
   gold: { chance: 0.12, multiplier: 2, label: '✨ 황금' },
@@ -538,6 +579,8 @@ export const GACHA_SLOT_LABELS = [
   '기믹 크레인 #17',
   '보아 핸콕(크레인) #18',
   '알베도(크레인) #19',
+  '아스카(시소) #20',
+  '오리히메(자석) #21',
 ] as const;
 
 export const GACHA_SLOT_SHORT_LABELS = [
@@ -560,6 +603,8 @@ export const GACHA_SLOT_SHORT_LABELS = [
   '17.기믹(신규)',
   '18.보아 핸콕(크레인)',
   '19.알베도(크레인)',
+  '20.아스카(시소)',
+  '21.오리히메(자석)',
 ] as const;
 
 export const GACHA_SLOT_DIFFICULTY_TEXT = [
@@ -582,6 +627,8 @@ export const GACHA_SLOT_DIFFICULTY_TEXT = [
   '난이도 8.5 (기믹)',
   '난이도 8 (줄 끊기 CUT)',
   '난이도 8 (줄 끊기 CUT)',
+  '난이도 7.5 (시소 추 낙하)',
+  '난이도 7 (전자석 크레인)',
 ] as const;
 
 export function getMachineLabel(machineIndex: number): string {
@@ -646,12 +693,23 @@ export function createSingleMachineItems(machineIndex: number, nowTs = Date.now(
   const safeSlot = normalizeMachineIndex(machineIndex, 0);
   if (isPusherSlot(safeSlot)) {
     return applyMachineRarity(
-      Array.from({ length: PUSHER_TOTAL_COUNT }, (_, seatIdx) => createBoxForSlot(safeSlot, nowTs + seatIdx, seatIdx))
+      Array.from({ length: PUSHER_TOTAL_COUNT }, (_, seatIdx) =>
+        createBoxForSlot(safeSlot, nowTs + seatIdx, seatIdx)
+      )
     );
   }
   if (isPlushSlot(safeSlot)) {
+    const cnt = isBigCraneSlot(safeSlot)
+      ? BIG_CRANE_COUNT
+      : isSeesawSlot(safeSlot)
+        ? SEESAW_PRIZE_COUNT
+        : isMagnetSlot(safeSlot)
+          ? MAGNET_PRIZE_COUNT
+          : PLUSH_MOUND_COUNT;
     return applyMachineRarity(
-      Array.from({ length: isBigCraneSlot(safeSlot) ? BIG_CRANE_COUNT : PLUSH_MOUND_COUNT }, (_, seatIdx) => createBoxForSlot(safeSlot, nowTs + seatIdx, seatIdx))
+      Array.from({ length: cnt }, (_, seatIdx) =>
+        createBoxForSlot(safeSlot, nowTs + seatIdx, seatIdx)
+      )
     );
   }
   return applyMachineRarity([createBoxForSlot(safeSlot, nowTs, 0)]);

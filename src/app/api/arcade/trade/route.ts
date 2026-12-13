@@ -21,9 +21,9 @@ export const SYMBOLS = [...KRW_SYMBOLS, ...USD_SYMBOLS] as const;
 type Sym = (typeof SYMBOLS)[number];
 const isUsdSym = (s: string): s is (typeof USD_SYMBOLS)[number] => (USD_SYMBOLS as readonly string[]).includes(s);
 
-const SEED = 10_000_000; // AI (원화)
 const NEXT_WEEK_START_MS = Date.parse('2026-12-14T00:00:00+09:00');
-const seedAlFor = (t = Date.now()) => (t >= NEXT_WEEK_START_MS ? 500_000 : 50_000_000); // 다음주(월 00:00)부터 50만 AL
+const seedAiFor = (t = Date.now()) => (t >= NEXT_WEEK_START_MS ? 500_000 : 10_000_000); // 다음주(월 00:00)부터 50만 AI
+const seedAlFor = (t = Date.now()) => (t >= NEXT_WEEK_START_MS ? 0 : 50_000_000); // 다음주(월 00:00)부터 0 AL
 const DEFAULT_FX_RATE = 1350;
 const FEE = 0.0005;
 const COOLDOWN_MS = 30_000;
@@ -124,8 +124,8 @@ async function getCloseAt(endMs: number): Promise<Record<string, number> | null>
 
 /** 숏 포지션 평가액: 증거금(=진입금액) + 손익(진입금액 − 수량×현재가), 0 미만이면 0 (청산) */
 const shortValue = (sh: any, price: number) => Math.max(0, 2 * (Number(sh?.cost) || 0) - (Number(sh?.qty) || 0) * price);
-const alOf = (pf: any, fallbackAl = 500_000) => (pf?.alCash === undefined ? fallbackAl : Number(pf.alCash) || 0);
-const valueOf = (pf: any, px: (s: string) => number, fxRate: number, fallbackAl = 500_000) => {
+const alOf = (pf: any, fallbackAl = 0) => (pf?.alCash === undefined ? fallbackAl : Number(pf.alCash) || 0);
+const valueOf = (pf: any, px: (s: string) => number, fxRate: number, fallbackAl = 0) => {
   const aiPart =
     (Number(pf?.cash) || 0) +
     KRW_SYMBOLS.reduce((a, s) => a + (Number(pf?.holdings?.[s]?.qty) || 0) * px(s) + shortValue(pf?.shorts?.[s], px(s)), 0);
@@ -133,6 +133,10 @@ const valueOf = (pf: any, px: (s: string) => number, fxRate: number, fallbackAl 
     alOf(pf, fallbackAl) +
     USD_SYMBOLS.reduce((a, s) => a + (Number(pf?.holdings?.[s]?.qty) || 0) * px(s) + shortValue(pf?.shorts?.[s], px(s)), 0);
   return aiPart + alPart * fxRate;
+};
+const effectiveValueOf = (pf: any, px: (s: string) => number, fxRate: number, t: number) => {
+  const sAl = seedAlFor(t);
+  return valueOf(pf, px, fxRate, sAl) - (t < NEXT_WEEK_START_MS ? sAl * fxRate : 0);
 };
 
 async function settlePrevSeason(db: Db, now: number) {
@@ -143,15 +147,15 @@ async function settlePrevSeason(db: Db, now: number) {
   const close = pfs.length ? await getCloseAt(thisStart - 1000) : {};
   if (!close) return; // 시세를 못 받으면 다음 기회에
   const { fxRate } = await getMarketSnapshot();
-  const prevSeedAl = seedAlFor(thisStart - 3600_000);
-  const prevSeedOf = (p: any) => (p?.alCash === undefined ? SEED : SEED + prevSeedAl * fxRate);
+  const prevT = thisStart - 3600_000;
+  const prevSeedAi = seedAiFor(prevT);
   const ranking = pfs
     .filter((p) => (p.tradeCount || 0) > 0)
-    .map((p) => {
-      const base = prevSeedOf(p);
-      const val = Math.round(valueOf(p, (s) => (close as any)[s] || 0, fxRate, prevSeedAl));
-      return { member: p.member as string, value: val, base };
-    })
+    .map((p) => ({
+      member: p.member as string,
+      value: Math.round(effectiveValueOf(p, (s) => (close as any)[s] || 0, fxRate, prevT)),
+      base: prevSeedAi,
+    }))
     .sort((a, b) => b.value / b.base - a.value / a.base)
     .map((r, i) => ({ member: r.member, value: r.value, rank: i + 1, pct: Math.round((r.value / r.base - 1) * 10000) / 100, reward: REWARDS[i] || 0 }));
   try {
@@ -203,10 +207,12 @@ async function getAvailableSol(db: Db, member: string): Promise<number> {
 
 async function getPortfolio(db: Db, seasonId: string, member: string) {
   const _id = `${seasonId}__${member}`;
-  const curSeedAl = seedAlFor(Date.now());
+  const now = Date.now();
+  const curSeedAi = seedAiFor(now);
+  const curSeedAl = seedAlFor(now);
   await db.collection('mock_portfolios').updateOne(
     { _id: _id as any },
-    { $setOnInsert: { seasonId, member, cash: SEED, alCash: curSeedAl, holdings: {}, tradeCount: 0, createdAt: Date.now() } },
+    { $setOnInsert: { seasonId, member, cash: curSeedAi, alCash: curSeedAl, holdings: {}, tradeCount: 0, createdAt: now } },
     { upsert: true }
   );
   // 기존 유저 중 alCash 필드가 없는 경우 기본 AL 1회 지급
@@ -221,6 +227,7 @@ export async function GET(request: NextRequest) {
   const db = await getDatabase();
   if (!db) return jsonNoStore({ success: false, message: 'DB 연결 실패' }, 500);
   const now = Date.now();
+  const curSeedAi = seedAiFor(now);
   const curSeedAl = seedAlFor(now);
   settlePrevSeason(db, now).catch((e) => console.warn('mock settle failed', e));
   const sp = new URL(request.url).searchParams;
@@ -244,10 +251,10 @@ export async function GET(request: NextRequest) {
     self ? getAvailableSol(db, self) : Promise.resolve(0),
   ]);
   const { data: prices, fxRate } = snap;
-  const totalSeedAi = Math.round(SEED + curSeedAl * fxRate);
+  const totalSeedAi = curSeedAi;
   const px = (s: string) => prices[s]?.price || 0;
   const ranking = (all as any[])
-    .map((p) => ({ member: p.member, value: Math.round(valueOf(p, px, fxRate, curSeedAl)), tradeCount: p.tradeCount || 0 }))
+    .map((p) => ({ member: p.member, value: Math.round(effectiveValueOf(p, px, fxRate, now)), tradeCount: p.tradeCount || 0 }))
     .sort((a, b) => b.value - a.value)
     .map((r) => ({ ...r, pct: Math.round((r.value / totalSeedAi - 1) * 10000) / 100 }));
   const canSee = (m: string) => admin || (!!self && m === self);
@@ -271,7 +278,7 @@ export async function GET(request: NextRequest) {
   }
   // 리더보드용 평가액 및 수익률 기록 (가볍게, 실패 무시)
   for (const r of ranking) db.collection('mock_portfolios').updateOne({ _id: `${seasonId}__${r.member}` as any }, { $set: { lastValue: r.value, lastPct: r.pct } }).catch(() => {});
-  const mine = self ? ((all as any[]).find((p) => p.member === self) || { cash: SEED, alCash: curSeedAl, holdings: {}, shorts: {}, tradeCount: 0 }) : null;
+  const mine = self ? ((all as any[]).find((p) => p.member === self) || { cash: curSeedAi, alCash: curSeedAl, holdings: {}, shorts: {}, tradeCount: 0 }) : null;
   const pAt = Math.max(0, ...SYMBOLS.map((s) => prices[s]?.at || 0));
   return jsonNoStore({
     success: true,
@@ -280,7 +287,7 @@ export async function GET(request: NextRequest) {
     seasonId,
     seasonEndsAt: kstWeekStart(now) + 7 * 86_400_000,
     seed: totalSeedAi,
-    seedAi: SEED,
+    seedAi: curSeedAi,
     seedAl: curSeedAl,
     fxRate,
     fee: FEE,
@@ -301,7 +308,7 @@ export async function GET(request: NextRequest) {
       ? {
           cash: Math.round(mine.cash || 0),
           alCash: Math.round(alOf(mine, curSeedAl) * 100) / 100,
-          value: Math.round(valueOf(mine, px, fxRate, curSeedAl)),
+          value: Math.round(effectiveValueOf(mine, px, fxRate, now)),
           tradeCount: mine.tradeCount || 0,
           holdings: SYMBOLS.filter((s) => (mine.holdings?.[s]?.qty || 0) > 0).map((s) => {
             const usd = isUsdSym(s);

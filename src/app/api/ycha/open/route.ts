@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
       if ((profile.points || 0) < YCHA_GUARANTEE_NEW_COST) {
         return jsonNoStore({ success: false, message: `Y포인트가 부족합니다. (${YCHA_GUARANTEE_NEW_COST} pt 필요)` }, 402);
       }
-      const unowned = YCHA_CARDS.filter((c) => (cardsMap[c.id]?.count || 0) === 0);
+      const unowned = YCHA_CARDS.filter((c) => !c.fusionOnly && (cardsMap[c.id]?.count || 0) === 0);
       if (unowned.length === 0) {
         return jsonNoStore({ success: false, message: '이미 모든 카드를 수집했습니다! 축하합니다!' }, 400);
       }
@@ -99,6 +99,7 @@ export async function POST(request: NextRequest) {
       const cardId = String(body?.cardId || '');
       const card = YCHA_CARDS.find((c) => c.id === cardId);
       if (!card) return jsonNoStore({ success: false, message: '없는 카드입니다.' }, 400);
+      if (card.fusionOnly) return jsonNoStore({ success: false, message: '합성 전용 카드는 지명 교환할 수 없습니다.' }, 400);
       const cost = YCHA_TIERS[card.tier].pickCost;
       if ((profile.points || 0) < cost) {
         return jsonNoStore({ success: false, message: `Y포인트가 부족합니다. (${cost} pt 필요)` }, 402);
@@ -208,7 +209,7 @@ export async function POST(request: NextRequest) {
     );
 
     const bestCard = drawn.reduce((best, cur) => {
-      const order = ['LR', 'UR', 'SSR', 'SR', 'R', 'N'];
+      const order = ['MR', 'LR', 'UR', 'SSR', 'SR', 'R', 'N'];
       return order.indexOf(cur.card.tier) < order.indexOf(best.card.tier) ? cur : best;
     }, drawn[0]);
 

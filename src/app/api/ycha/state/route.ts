@@ -1,33 +1,34 @@
-import { NextRequest } from 'next/server';
-import { getDatabase } from '@/lib/mongodb';
-import { MEMBERS } from '@/constants/members';
-import { isMemberName, jsonNoStore, kstDate } from '@/lib/arcade';
-import { getGachaMachineOps, getAllMemberTicketBalances } from '@/lib/gachaServer';
-import { YCHA_CARDS, YCHA_GUARANTEE_NEW_COST, YCHA_PACKS, YCHA_SOL_BUNDLES } from '@/lib/ychaCatalog';
+import { NextRequest } from "next/server";
+import { getDatabase } from "@/lib/mongodb";
+import { MEMBERS } from "@/constants/members";
+import { isMemberName, jsonNoStore, kstDate } from "@/lib/arcade";
+import { getGachaMachineOps, getAllMemberTicketBalances } from "@/lib/gachaServer";
+import { YCHA_CARDS, YCHA_GUARANTEE_NEW_COST, YCHA_PACKS, YCHA_SOL_BUNDLES } from "@/lib/ychaCatalog";
 import {
+  computeDeckPower,
   computeSetStatus,
   computeUnlockedAchIds,
   getDailyCardForDate,
   getMemberAvailableSol,
   getOrInitYchaProfile,
   ychaCatalogView,
-} from '@/lib/ychaServer';
+} from "@/lib/ychaServer";
 
-export const dynamic = 'force-dynamic';
+export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   const db = await getDatabase();
-  if (!db) return jsonNoStore({ success: false, message: 'DB 연결 실패' }, 500);
+  if (!db) return jsonNoStore({ success: false, message: "DB 연결 실패" }, 500);
 
-  const memberRaw = new URL(request.url).searchParams.get('member') || '';
+  const memberRaw = new URL(request.url).searchParams.get("member") || "";
   const member = isMemberName(memberRaw) ? memberRaw : MEMBERS[0].name;
   const today = kstDate();
 
   const [ops, allProfiles, recentLogs, rawNotices, ticketsByMember, avSol, profile] = await Promise.all([
     getGachaMachineOps(db),
-    db.collection('ycha_profiles').find({}).toArray(),
-    db.collection('ycha_logs').find({}).sort({ createdAt: -1 }).limit(30).toArray(),
-    db.collection('ycha_notices').find({}).sort({ pinned: -1, createdAt: -1 }).limit(20).toArray(),
+    db.collection("ycha_profiles").find({}).toArray(),
+    db.collection("ycha_logs").find({}).sort({ createdAt: -1 }).limit(30).toArray(),
+    db.collection("ycha_notices").find({}).sort({ pinned: -1, createdAt: -1 }).limit(20).toArray(),
     getAllMemberTicketBalances(db),
     getMemberAvailableSol(db, member),
     getOrInitYchaProfile(db, member),
@@ -41,27 +42,33 @@ export async function GET(request: NextRequest) {
     const cardsMap = p?.cards || {};
     const kinds = Object.values(cardsMap).filter((v: any) => (v?.count || 0) > 0).length;
     const xrCount = Object.values(cardsMap).filter((v: any) => (v?.count || 0) >= 10).length;
-    const lrCount = Object.keys(cardsMap).filter((id) => (cardsMap[id]?.count || 0) > 0 && cardTierById.get(id) === 'LR').length;
-    const urCount = Object.keys(cardsMap).filter((id) => (cardsMap[id]?.count || 0) > 0 && cardTierById.get(id) === 'UR').length;
+    const mrCount = Object.keys(cardsMap).filter((id) => (cardsMap[id]?.count || 0) > 0 && cardTierById.get(id) === "MR").length;
+    const lrCount = Object.keys(cardsMap).filter((id) => (cardsMap[id]?.count || 0) > 0 && cardTierById.get(id) === "LR").length;
+    const urCount = Object.keys(cardsMap).filter((id) => (cardsMap[id]?.count || 0) > 0 && cardTierById.get(id) === "UR").length;
+    const { deckPower, maxEnhance } = computeDeckPower(cardsMap);
     return {
       member: m.name,
       kinds,
       total: totalCards,
       pct: Math.round((kinds / Math.max(1, totalCards)) * 100),
       xrCount,
+      mrCount,
       lrCount,
       urCount,
+      deckPower,
+      maxEnhance,
       solSpent: Number(p?.totalSolSpent) || 0,
       packs: Number(p?.totalPacksOpened) || 0,
       challengeBest: Number(p?.challengeBestScore) || 0,
       equippedTitleId: p?.equippedTitleId || null,
     };
-  }).sort((a, b) => b.kinds - a.kinds || b.xrCount - a.xrCount || a.member.localeCompare(b.member, 'ko'));
+  }).sort((a, b) => b.deckPower - a.deckPower || b.kinds - a.kinds || a.member.localeCompare(b.member, "ko"));
 
   const unlockedAchIds = computeUnlockedAchIds(profile);
   const sets = computeSetStatus(profile);
   const dailyCard = getDailyCardForDate(today);
   const dailyClaimed = profile.dailyDates.includes(today);
+  const myPower = computeDeckPower(profile.cards || {});
 
   return jsonNoStore({
     success: true,
@@ -75,7 +82,7 @@ export async function GET(request: NextRequest) {
     tickets: ticketsByMember[member]?.tickets ?? 0,
     profile: {
       points: profile.points || 0,
-      unlockedPacks: profile.unlockedPacks || ['all'],
+      unlockedPacks: profile.unlockedPacks || ["all"],
       cards: profile.cards || {},
       claimedSets: profile.claimedSets || [],
       favoriteShelf: profile.favoriteShelf || [],
@@ -85,6 +92,8 @@ export async function GET(request: NextRequest) {
       totalSolSpent: profile.totalSolSpent || 0,
       challengeBestScore: profile.challengeBestScore || 0,
       challengeTotalRuns: profile.challengeTotalRuns || 0,
+      deckPower: myPower.deckPower,
+      maxEnhance: myPower.maxEnhance,
     },
     dailyCard,
     dailyClaimed,
@@ -93,8 +102,8 @@ export async function GET(request: NextRequest) {
     ranking,
     notices: (rawNotices as any[]).map((n) => ({
       id: String(n.id || n._id),
-      title: String(n.title || ''),
-      body: String(n.body || ''),
+      title: String(n.title || ""),
+      body: String(n.body || ""),
       pinned: Boolean(n.pinned),
       createdAt: Number(n.createdAt) || 0,
     })),

@@ -8,7 +8,8 @@
 import { NextRequest } from 'next/server';
 import type { Db } from 'mongodb';
 import { getDatabase } from '@/lib/mongodb';
-import { grantGachaTickets, isAdminAuthorized, recordGachaLog } from '@/lib/gachaServer';
+import { acquireMemberSolLock, getGachaSeasonStartAt, grantGachaTickets, isAdminAuthorized, recordGachaLog, releaseMemberSolLock } from '@/lib/gachaServer';
+import { GACHA_DEFAULT_REWARD_AMOUNT } from '@/constants/gacha';
 import { isClaimedBy, isValidClientId } from '@/lib/memberClaim';
 import { announce, arcadeAuth, arcadeSuspended, isMemberName, jsonNoStore, kstWeekId, kstWeekStart } from '@/lib/arcade';
 
@@ -185,6 +186,21 @@ const positionsOf = (pf: any, px: (s: string) => number) => [
   }),
 ];
 
+const roundSol = (val: number) => Math.round(val * 1e6) / 1e6;
+
+async function getAvailableSol(db: Db, member: string): Promise<number> {
+  const seasonStartAt = await getGachaSeasonStartAt(db);
+  const [wins, apps, exs] = await Promise.all([
+    db.collection('gacha_wins').find({ member, createdAt: { $gte: seasonStartAt } }).toArray(),
+    db.collection('gacha_reward_applications').find({ member, status: { $ne: 'rejected' }, createdAt: { $gte: seasonStartAt } }).toArray(),
+    db.collection('gacha_sol_exchanges').find({ member, createdAt: { $gte: seasonStartAt } }).toArray(),
+  ]);
+  const totalWon = (wins as any[]).reduce((acc, w) => (w.rewardType && w.rewardType !== 'SOL' ? acc : acc + (Number(w.rewardAmount) || GACHA_DEFAULT_REWARD_AMOUNT)), 0);
+  const totalApplied = (apps as any[]).reduce((acc, a) => acc + (Number(a.amount) || 0), 0);
+  const totalExchanged = (exs as any[]).reduce((acc, e) => acc + (Number(e.solAmount) || 0), 0);
+  return Math.max(0, roundSol(totalWon - totalApplied - totalExchanged));
+}
+
 async function getPortfolio(db: Db, seasonId: string, member: string) {
   const _id = `${seasonId}__${member}`;
   const curSeedAl = seedAlFor(Date.now());
@@ -219,12 +235,13 @@ export async function GET(request: NextRequest) {
     { seasonId, alCash: { $exists: false } },
     { $set: { alCash: curSeedAl } }
   );
-  const [snap, all, last, trades, suspended] = await Promise.all([
+  const [snap, all, last, trades, suspended, availableSol] = await Promise.all([
     getMarketSnapshot(),
     db.collection('mock_portfolios').find({ seasonId }).toArray(),
     db.collection('mock_seasons').find({}).sort({ settledAt: -1 }).limit(1).toArray(),
     self ? db.collection('mock_trades').find({ seasonId, member: self }, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(15).toArray() : [],
     arcadeSuspended(db, 'trade'),
+    self ? getAvailableSol(db, self) : Promise.resolve(0),
   ]);
   const { data: prices, fxRate } = snap;
   const totalSeedAi = Math.round(SEED + curSeedAl * fxRate);
@@ -279,6 +296,7 @@ export async function GET(request: NextRequest) {
     lastSeason: lastDoc ? { seasonId: lastDoc.seasonId, ranking: lastRanking } : null,
     admin,
     self: self || null,
+    availableSol,
     portfolio: mine
       ? {
           cash: Math.round(mine.cash || 0),
@@ -328,14 +346,56 @@ export async function POST(request: NextRequest) {
   const pf = await getPortfolio(db, seasonId, member);
   const _id = `${seasonId}__${member}`;
 
-  // 환전 (AI <-> AL)
+  // 환전 (AI <-> AL, SOL -> AI)
   if (body?.side === 'EXCHANGE') {
-    const dir = body?.direction === 'AL_TO_AI' ? 'AL_TO_AI' : body?.direction === 'AI_TO_AL' ? 'AI_TO_AL' : null;
+    const dir =
+      body?.direction === 'AL_TO_AI'
+        ? 'AL_TO_AI'
+        : body?.direction === 'AI_TO_AL'
+          ? 'AI_TO_AL'
+          : body?.direction === 'SOL_TO_AI'
+            ? 'SOL_TO_AI'
+            : null;
     if (!dir) return jsonNoStore({ success: false, message: '환전 방향을 확인해주세요.' }, 400);
     const amount = Number(body?.amount);
     if (!Number.isFinite(amount) || amount <= 0) return jsonNoStore({ success: false, message: '환전 금액을 입력해주세요.' }, 400);
 
-    if (dir === 'AI_TO_AL') {
+    if (dir === 'SOL_TO_AI') {
+      const units = Math.floor(amount);
+      if (units < 1 || units > 10000) return jsonNoStore({ success: false, message: '0.001 SOL 단위(1 이상 정수)로 입력해주세요.' }, 400);
+      const solCost = roundSol(units * 0.001);
+      const gainAi = units * 100_000;
+      const lockToken = await acquireMemberSolLock(db, member);
+      if (!lockToken) return jsonNoStore({ success: false, message: '이미 처리 중인 SOL 요청이 있습니다. 잠시 후 다시 시도하세요.' }, 429);
+      try {
+        const avail = await getAvailableSol(db, member);
+        if (avail + 1e-9 < solCost) {
+          return jsonNoStore({ success: false, message: `사용 가능 SOL이 부족합니다 (보유: ${avail} SOL).` }, 400);
+        }
+        await db.collection('gacha_sol_exchanges').insertOne({
+          id: `sol_ai_${now}_${Math.random().toString(36).slice(2, 6)}`,
+          member,
+          solAmount: solCost,
+          ticketCount: 0,
+          exchangeTarget: 'AI',
+          aiAmount: gainAi,
+          createdAt: now,
+        });
+        await db.collection('mock_portfolios').updateOne(
+          { _id: _id as any },
+          { $inc: { cash: gainAi }, $set: { updatedAt: now } }
+        );
+        await recordGachaLog(db, {
+          type: 'trade' as any,
+          member,
+          message: `💱 [모의투자 환전] ${member} ${solCost} SOL → ${gainAi.toLocaleString()} AI`,
+          createdAt: now,
+        });
+        return jsonNoStore({ success: true, side: 'EXCHANGE', direction: dir, spent: solCost, gained: gainAi, fxRate });
+      } finally {
+        await releaseMemberSolLock(db, member, lockToken).catch(() => {});
+      }
+    } else if (dir === 'AI_TO_AL') {
       const spendAi = Math.floor(amount);
       if (spendAi < Math.ceil(fxRate)) return jsonNoStore({ success: false, message: `최소 ${Math.ceil(fxRate).toLocaleString()} AI 이상부터 환전할 수 있어요.` }, 400);
       const gainAl = Math.floor((spendAi / fxRate) * 100) / 100;

@@ -327,7 +327,43 @@ export async function unlockedAchievementIds(db: Db, member: string): Promise<Se
   return new Set(ACHIEVEMENTS.filter((a) => { const [c, gl] = a.goal(stats); return c >= gl; }).map((a) => a.id));
 }
 
-const g = globalThis as unknown as { __aialTitleCache?: { at: number; titles: Record<string, string> } };
+const g = globalThis as unknown as {
+  __aialTitleCache?: { at: number; titles: Record<string, string> };
+  __aialCollectionRankCache?: { at: number; ranking: Array<{ member: string; count: number; total: number; pct: number }> };
+};
+
+async function getCollectionRanking(db: Db, totalKinds: number) {
+  if (g.__aialCollectionRankCache && Date.now() - g.__aialCollectionRankCache.at < 15_000) {
+    return g.__aialCollectionRankCache.ranking;
+  }
+  const allWins = await db
+    .collection('gacha_wins')
+    .find({}, { projection: { _id: 0, member: 1, boxId: 1, boxLabel: 1 } })
+    .toArray();
+  const byMem = new Map<string, Set<string>>();
+  for (const w of allWins as any[]) {
+    const m = String(w.member || '');
+    if (!m) continue;
+    const k = winKey(w);
+    if (!k) continue;
+    let set = byMem.get(m);
+    if (!set) {
+      set = new Set<string>();
+      byMem.set(m, set);
+    }
+    set.add(k);
+  }
+  const ranking = [...byMem.entries()]
+    .map(([member, set]) => ({
+      member,
+      count: set.size,
+      total: totalKinds,
+      pct: Math.round((set.size / Math.max(1, totalKinds)) * 100),
+    }))
+    .sort((a, b) => b.count - a.count || a.member.localeCompare(b.member, 'ko'));
+  g.__aialCollectionRankCache = { at: Date.now(), ranking };
+  return ranking;
+}
 
 export async function GET(request: NextRequest) {
   const db = await getDatabase();
@@ -347,9 +383,10 @@ export async function GET(request: NextRequest) {
   }
   const member = sp.get('member') || '';
   if (!isMemberName(member)) return jsonNoStore({ success: false, message: '멤버를 선택하세요.' }, 400);
-  const [{ stats, firstAt, rarityBy }, prof] = await Promise.all([
+  const [{ stats, firstAt, rarityBy }, prof, collectionRanking] = await Promise.all([
     computeStats(db, member),
     db.collection('member_profiles').findOne({ _id: member as any }),
+    getCollectionRanking(db, GACHA_TOTAL_SLOTS + 3 + MEDAL_TYPES.length),
   ]);
   const collection = [
     ...Array.from({ length: GACHA_TOTAL_SLOTS }, (_, i) => ({ key: `m${i}`, label: String(GACHA_SLOT_LABELS[i] || `#${i + 1}`) })),
@@ -363,7 +400,7 @@ export async function GET(request: NextRequest) {
     return { id: a.id, label: a.label, desc: a.desc, progress: Math.min(cur, goal), goal, unlocked: cur >= goal };
   });
   const { byKey: _omit, ...publicStats } = stats;
-  return jsonNoStore({ success: true, member, collection, achievements, equippedTitleId: (prof as any)?.equippedTitleId || null, stats: publicStats });
+  return jsonNoStore({ success: true, member, collection, collectionRanking, achievements, equippedTitleId: (prof as any)?.equippedTitleId || null, stats: publicStats });
 }
 
 export async function POST(request: NextRequest) {

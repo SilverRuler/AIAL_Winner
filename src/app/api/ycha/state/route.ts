@@ -1,0 +1,101 @@
+import { NextRequest } from 'next/server';
+import { getDatabase } from '@/lib/mongodb';
+import { MEMBERS } from '@/constants/members';
+import { isMemberName, jsonNoStore, kstDate } from '@/lib/arcade';
+import { getGachaMachineOps, getAllMemberTicketBalances } from '@/lib/gachaServer';
+import { YCHA_CARDS, YCHA_GUARANTEE_NEW_COST, YCHA_PACKS, YCHA_SOL_BUNDLES } from '@/lib/ychaCatalog';
+import {
+  computeSetStatus,
+  computeUnlockedAchIds,
+  getDailyCardForDate,
+  getMemberAvailableSol,
+  getOrInitYchaProfile,
+  ychaCatalogView,
+} from '@/lib/ychaServer';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: NextRequest) {
+  const db = await getDatabase();
+  if (!db) return jsonNoStore({ success: false, message: 'DB 연결 실패' }, 500);
+
+  const memberRaw = new URL(request.url).searchParams.get('member') || '';
+  const member = isMemberName(memberRaw) ? memberRaw : MEMBERS[0].name;
+  const today = kstDate();
+
+  const [ops, allProfiles, recentLogs, ticketsByMember, avSol, profile] = await Promise.all([
+    getGachaMachineOps(db),
+    db.collection('ycha_profiles').find({}).toArray(),
+    db.collection('ycha_logs').find({}).sort({ createdAt: -1 }).limit(24).toArray(),
+    getAllMemberTicketBalances(db),
+    getMemberAvailableSol(db, member),
+    getOrInitYchaProfile(db, member),
+  ]);
+
+  const profByMember = new Map((allProfiles as any[]).map((p) => [String(p._id), p]));
+  const totalCards = YCHA_CARDS.length;
+  const ranking = MEMBERS.map((m) => {
+    const p: any = profByMember.get(m.name);
+    const cardsMap = p?.cards || {};
+    const kinds = Object.values(cardsMap).filter((v: any) => (v?.count || 0) > 0).length;
+    const xrCount = Object.values(cardsMap).filter((v: any) => (v?.count || 0) >= 10).length;
+    return {
+      member: m.name,
+      kinds,
+      total: totalCards,
+      pct: Math.round((kinds / Math.max(1, totalCards)) * 100),
+      xrCount,
+      packs: Number(p?.totalPacksOpened) || 0,
+      challengeBest: Number(p?.challengeBestScore) || 0,
+      equippedTitleId: p?.equippedTitleId || null,
+    };
+  }).sort((a, b) => b.kinds - a.kinds || b.xrCount - a.xrCount || a.member.localeCompare(b.member, 'ko'));
+
+  const unlockedAchIds = computeUnlockedAchIds(profile);
+  const sets = computeSetStatus(profile);
+  const dailyCard = getDailyCardForDate(today);
+  const dailyClaimed = profile.dailyDates.includes(today);
+
+  return jsonNoStore({
+    success: true,
+    serverNow: Date.now(),
+    today,
+    suspended: Boolean(ops.suspended),
+    members: MEMBERS.map((m) => m.name),
+    member,
+    availableSol: avSol.sol,
+    earnedSol: avSol.earned,
+    tickets: ticketsByMember[member]?.tickets ?? 0,
+    profile: {
+      points: profile.points || 0,
+      unlockedPacks: profile.unlockedPacks || ['all'],
+      cards: profile.cards || {},
+      claimedSets: profile.claimedSets || [],
+      favoriteShelf: profile.favoriteShelf || [],
+      equippedTitleId: profile.equippedTitleId || null,
+      totalPacksOpened: profile.totalPacksOpened || 0,
+      totalCardsDrawn: profile.totalCardsDrawn || 0,
+      totalSolSpent: profile.totalSolSpent || 0,
+      challengeBestScore: profile.challengeBestScore || 0,
+      challengeTotalRuns: profile.challengeTotalRuns || 0,
+    },
+    dailyCard,
+    dailyClaimed,
+    unlockedAchIds,
+    sets,
+    ranking,
+    recentLogs: (recentLogs as any[]).map((l) => ({
+      id: String(l._id),
+      member: l.member,
+      text: l.text,
+      tier: l.tier || null,
+      createdAt: l.createdAt,
+    })),
+    pricing: {
+      bundles: YCHA_SOL_BUNDLES,
+      guaranteeNewCost: YCHA_GUARANTEE_NEW_COST,
+      packUnlockCosts: Object.fromEntries(YCHA_PACKS.map((p) => [p.key, p.unlockCost])),
+    },
+    catalog: ychaCatalogView,
+  });
+}

@@ -85,8 +85,8 @@ export const GACHA_SLOT_BOX_DIMS = [
   { w: 0.52, h: 0.40, d: 0.52, mass: 1.20 }, // #17 기믹 크레인 (대표값 · 실제 규격은 자리별 기믹)
   { w: 2.997, h: 1.15, d: 4.5, mass: 3.0 }, // #18 보아 핸콕 — 12-07 줄 끊기: 매달린 대형 인형 1개 (×0.75: 폭 약 2.2 · 키 약 3.4)
   { w: 3.119, h: 1.15, d: 4.5, mass: 3.0 }, // #19 알베도 — 12-07 줄 끊기
-  { w: 0.36, h: 0.24, d: 0.36, mass: 0.85 }, // #20 아스카(시소) — 지렛대 추 낙하 뽑기
-  { w: 0.40, h: 0.36, d: 0.40, mass: 0.55 }, // #21 오리히메(자석) — 전자석 자력 캡슐 뽑기
+  { w: 0.27, h: 0.19, d: 0.45, mass: 0.85 }, // #20 아스카(시소) — 원본 이미지(0.6) 비율 긴 피규어 박스 (LAUNCH 3 + 바닥 5)
+  { w: 0.28, h: 0.16, d: 0.50, mass: 0.55 }, // #21 오리히메(자석) — 원본 이미지(0.56) 비율 직사각 자석 블록
 ] as const;
 
 /** #16 회전판 크레인: 인형 기계와 같은 4집게 + 천천히 도는 원판 위의 인형 5개 */
@@ -230,7 +230,7 @@ export function getPokemonCapsuleInfo(seatIndex: number, label?: string) {
   return POKEMON_CAPSULE_TYPES[idx];
 }
 
-export const SEESAW_PRIZE_COUNT = 3;
+export const SEESAW_PRIZE_COUNT = 8; // LAUNCH 3개 + 주변 바닥 산개 5개
 export const MAGNET_PRIZE_COUNT = 5;
 
 export function getMachineFullItemCount(slotIndex: number): number {
@@ -373,21 +373,36 @@ export function getPlushMoundPose(
     };
   }
   if (isSeesawSlot(safeSlot)) {
-    // #20 아스카(시소): 시소 오른쪽 발사대 위 3개 배치 (쇠추를 왼쪽 DROP 존에 떨어트리면 튕겨서 WIN 배출구로 낙하)
-    const SEESAW_SEATS: Array<[number, number, number]> = [
-      [1.26, Number((PLUSH_FLOOR_Y + 0.45).toFixed(3)), 0.14],
-      [1.26, Number((PLUSH_FLOOR_Y + 0.45).toFixed(3)), 0.56],
-      [0.88, Number((PLUSH_FLOOR_Y + 0.50).toFixed(3)), 0.36],
+    // #20 아스카(시소): LAUNCH 발사대 3개 + 주변 바닥 산개 5개 (총 8개)
+    const floorY = Number((PLUSH_FLOOR_Y + 0.105).toFixed(3));
+    const halfTilt = -0.07;
+    const tiltQ: [number, number, number, number] = [0, 0, Number(Math.sin(halfTilt).toFixed(4)), Number(Math.cos(halfTilt).toFixed(4))];
+    const yawQ = (yaw: number): [number, number, number, number] => [
+      0,
+      Number(Math.sin(yaw / 2).toFixed(4)),
+      0,
+      Number(Math.cos(yaw / 2).toFixed(4)),
+    ];
+    const SEESAW_SEATS: Array<{ pos: [number, number, number]; quat: [number, number, number, number] }> = [
+      // LAUNCH 라인 위 3개 (x=0.85, 1.15, 1.45, z=0.36)
+      { pos: [0.85, Number((PLUSH_FLOOR_Y + 0.47).toFixed(3)), 0.36], quat: tiltQ },
+      { pos: [1.15, Number((PLUSH_FLOOR_Y + 0.43).toFixed(3)), 0.36], quat: tiltQ },
+      { pos: [1.45, Number((PLUSH_FLOOR_Y + 0.39).toFixed(3)), 0.36], quat: tiltQ },
+      // 주변 바닥 산개 5개
+      { pos: [-1.08, floorY, -0.25], quat: yawQ(0.35) },
+      { pos: [-1.02, floorY, -1.08], quat: yawQ(-0.28) },
+      { pos: [0.15, floorY, 1.24], quat: yawQ(0.55) },
+      { pos: [1.08, floorY, 1.24], quat: yawQ(-0.45) },
+      { pos: [0.55, floorY, -0.45], quat: yawQ(1.52) },
     ];
     const k = ((Math.floor(seatIndex || 0) % SEESAW_SEATS.length) + SEESAW_SEATS.length) % SEESAW_SEATS.length;
-    const halfTilt = -0.07;
     return {
-      position: SEESAW_SEATS[k],
-      quaternion: [0, 0, Number(Math.sin(halfTilt).toFixed(4)), Number(Math.cos(halfTilt).toFixed(4))],
+      position: SEESAW_SEATS[k].pos,
+      quaternion: SEESAW_SEATS[k].quat,
     };
   }
   if (isMagnetSlot(safeSlot)) {
-    // #21 오리히메(자석): 바닥 5곳에 금속 자석 캡슐 배치 (쇠구슬 함정 사이)
+    // #21 오리히메(자석): 바닥 5곳에 직사각 자석 블록 배치 (쇠구슬 함정 사이)
     const MAGNET_SEATS: Array<[number, number]> = [
       [-1.02, -1.08],
       [0.22, -1.14],
@@ -398,7 +413,7 @@ export function getPlushMoundPose(
     const k = ((Math.floor(seatIndex || 0) % MAGNET_SEATS.length) + MAGNET_SEATS.length) % MAGNET_SEATS.length;
     const [mx, mz] = MAGNET_SEATS[k];
     return {
-      position: [mx, Number((PLUSH_FLOOR_Y + 0.19).toFixed(3)), mz],
+      position: [mx, Number((PLUSH_FLOOR_Y + 0.09).toFixed(3)), mz],
       quaternion: [0, 0, 0, 1],
     };
   }

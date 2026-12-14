@@ -1,5 +1,5 @@
 import exifr from 'exifr';
-import { MealSlot } from '@/types/meal';
+import { MealExifAudit, MealSlot } from '@/types/meal';
 import { getKSTNow } from '@/constants/members';
 
 export interface ExifValidationResult {
@@ -10,6 +10,7 @@ export interface ExifValidationResult {
   sourceType?: 'camera' | 'live_camera' | 'kakaotalk'; // 스마트폰 카메라 원본, 실시간 카메라 직접 촬영, 카카오톡 시간검증
   errorMessage?: string;
   isScreenshot?: boolean;
+  audit?: MealExifAudit;
 }
 
 // 스크린샷 파일명 감지 패턴 (안드로이드, iOS, 윈도우, 맥 공통)
@@ -19,6 +20,8 @@ const SCREENSHOT_FILENAME_REGEX =
 // 스크린샷 소프트웨어 감지 패턴
 const SCREENSHOT_SOFTWARE_REGEX =
   /(screenshot|screen capture|screencapture|snipping tool|snip|lightshot|sharex)/i;
+const EDIT_AI_SOFTWARE_REGEX =
+  /(exiftool|photoshop|lightroom|gimp|snapseed|meitu|beautycam|b612|snow|soda|remini|midjourney|dall-e|chatgpt|openai|firefly|stable diffusion|imagen|c2pa|gemini)/i;
 
 // 카카오톡 파일명 감지 패턴
 // 1) kakaotalk, kakao (소문자/대문자)
@@ -170,6 +173,67 @@ async function getImageDimensions(file: File): Promise<{ width: number; height: 
  * 3) 스마트폰 기본 카메라 원본 사진의 하드웨어 태그 및 촬영 일자(오늘) / 타임대(아침/점심/저녁) 허용 범위를 정밀 검증합니다.
  * (관리자 로그인 시에만 해당 제약을 우회하여 모든 사진을 등록할 수 있습니다.)
  */
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+async function readHeaderSliceBase64(file: File, maxBytes = 131072): Promise<{ base64?: string; markerHit?: string }> {
+  try {
+    const slice = file.slice(0, maxBytes);
+    const buf = await slice.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    const ascii = new TextDecoder('latin1').decode(bytes);
+    const aiMatch = ascii.match(/(c2pa|trainedAlgorithmicMedia|Made with Google AI|Adobe Firefly|ExifTool|DALL-E|Midjourney|Stable Diffusion)/i);
+    return {
+      base64: bytesToBase64(bytes),
+      markerHit: aiMatch ? aiMatch[1] : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+function parseExifDateMs(raw: unknown): { date: string; time: string; hours: number; minutes: number; ms: number; iso: string } | null {
+  if (!raw) return null;
+  if (typeof raw === 'string') {
+    const m = raw.match(/^(\d{4})[:\-](\d{2})[:\-](\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return null;
+    const [, y, mo, d, h, min, sec] = m;
+    const s = sec || '00';
+    const dt = new Date(`${y}-${mo}-${d}T${h}:${min}:${s}+09:00`);
+    return {
+      date: `${y}-${mo}-${d}`,
+      time: `${h}:${min}`,
+      hours: parseInt(h, 10),
+      minutes: parseInt(min, 10),
+      ms: dt.getTime(),
+      iso: `${y}-${mo}-${d} ${h}:${min}:${s}`,
+    };
+  }
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    const y = raw.getFullYear();
+    const mo = String(raw.getMonth() + 1).padStart(2, '0');
+    const d = String(raw.getDate()).padStart(2, '0');
+    const h = String(raw.getHours()).padStart(2, '0');
+    const min = String(raw.getMinutes()).padStart(2, '0');
+    const sec = String(raw.getSeconds()).padStart(2, '0');
+    return {
+      date: `${y}-${mo}-${d}`,
+      time: `${h}:${min}`,
+      hours: raw.getHours(),
+      minutes: raw.getMinutes(),
+      ms: raw.getTime(),
+      iso: `${y}-${mo}-${d} ${h}:${min}:${sec}`,
+    };
+  }
+  return null;
+}
+
 function isMobileClientBrowser(): boolean {
   if (typeof navigator === 'undefined') return true;
   const ua = navigator.userAgent || '';
@@ -208,10 +272,29 @@ export async function validateMealImageExif(
     };
   }
 
-  // 2. 스마트폰 전체 화면 캡처 특유의 종횡비(Aspect Ratio 2.08:1 이상) 검사 (스크린샷 전송 꼼수 방지)
+  const { base64: headerSliceBase64, markerHit } = await readHeaderSliceBase64(file);
+  const baseAudit: MealExifAudit = {
+    fileName: fileName.slice(0, 120),
+    fileSize: file.size,
+    fileLastModified: file.lastModified || undefined,
+    headerSliceBase64,
+  };
+
+  if (markerHit) {
+    return {
+      hasExif: false,
+      isValid: false,
+      audit: baseAudit,
+      errorMessage: `AI 생성 또는 메타데이터 편집 도구 흔적(${markerHit})이 감지된 이미지는 등록할 수 없습니다.`,
+    };
+  }
+
+  // 2. 스마트폰 전체 화면 캡처 특유의 종횡비(Aspect Ratio 2.08:1 이상) 및 저해상도 검사
   try {
     const dims = await getImageDimensions(file);
     if (dims && dims.width > 0 && dims.height > 0) {
+      baseAudit.origWidth = dims.width;
+      baseAudit.origHeight = dims.height;
       const ratio = Math.max(dims.width, dims.height) / Math.min(dims.width, dims.height);
       // 일반 카메라 사진은 4:3 (1.33) 또는 16:9 (1.78). 2.08 이상은 19.5:9 등 스마트폰 화면 전체 캡처
       if (ratio >= 2.08) {
@@ -280,6 +363,7 @@ export async function validateMealImageExif(
         sourceType: 'kakaotalk',
         photoDate,
         photoTime,
+        audit: { ...baseAudit, sourceType: 'kakaotalk' },
       };
     }
 
@@ -310,6 +394,7 @@ export async function validateMealImageExif(
           sourceType: 'kakaotalk',
           photoDate: lDate,
           photoTime: `${lHourStr}:${lMinStr}`,
+          audit: { ...baseAudit, sourceType: 'kakaotalk' },
         };
       }
     }
@@ -371,6 +456,7 @@ export async function validateMealImageExif(
       sourceType: 'live_camera',
       photoDate: kst.date,
       photoTime: kst.time,
+      audit: { ...baseAudit, sourceType: 'live_camera' },
     };
   }
 
@@ -381,127 +467,147 @@ export async function validateMealImageExif(
         pick: [
           'DateTimeOriginal',
           'CreateDate',
+          'DateTimeDigitized',
           'ModifyDate',
+          'OffsetTimeOriginal',
+          'SubSecTimeOriginal',
           'Make',
           'Model',
+          'LensModel',
           'Software',
           'FNumber',
           'ExposureTime',
           'ISO',
           'FocalLength',
+          'GPSLatitude',
+          'GPSLongitude',
         ],
         reviveValues: false,
       })
       .catch(() => null);
 
-    const rawDate = exifData?.DateTimeOriginal || exifData?.CreateDate || exifData?.ModifyDate;
+    const pOrig = parseExifDateMs(exifData?.DateTimeOriginal);
+    const pCreate = parseExifDateMs(exifData?.CreateDate || exifData?.DateTimeDigitized);
+    const pModify = parseExifDateMs(exifData?.ModifyDate);
+    const parsedPrimary = pOrig || pCreate || pModify;
 
-    // 웹 다운로드, 편집 사진, EXIF 누락 사진 차단
-    // 💡 카메라 원본 EXIF 또는 앞선 카카오톡 시간 역추적 검증을 통과한 사진만 업로드할 수 있습니다.
-    if (!exifData || !rawDate) {
+    const cameraAudit: MealExifAudit = {
+      ...baseAudit,
+      sourceType: 'camera',
+      make: exifData?.Make ? String(exifData.Make).slice(0, 40) : undefined,
+      model: exifData?.Model ? String(exifData.Model).slice(0, 60) : undefined,
+      lensModel: exifData?.LensModel ? String(exifData.LensModel).slice(0, 80) : undefined,
+      software: exifData?.Software ? String(exifData.Software).slice(0, 80) : undefined,
+      dateTimeOriginal: pOrig?.iso,
+      createDate: pCreate?.iso,
+      modifyDate: pModify?.iso,
+      offsetTimeOriginal: exifData?.OffsetTimeOriginal ? String(exifData.OffsetTimeOriginal).slice(0, 16) : undefined,
+      subSecTimeOriginal: exifData?.SubSecTimeOriginal !== undefined ? String(exifData.SubSecTimeOriginal).slice(0, 16) : undefined,
+      hasGps: Boolean(exifData?.GPSLatitude !== undefined && exifData?.GPSLongitude !== undefined),
+    };
+
+    if (!exifData || !parsedPrimary) {
       return {
         hasExif: false,
         isValid: false,
+        audit: cameraAudit,
         errorMessage: '카메라 원본 촬영 정보(EXIF)가 없습니다. 스마트폰 기본 카메라로 직접 촬영한 원본 사진이나 카카오톡에서 저장된 사진을 올려주세요.',
       };
     }
 
-    // Software 태그에 스크린샷 관련 흔적이 있는 경우 차단
-    if (
-      exifData.Software &&
-      typeof exifData.Software === 'string' &&
-      SCREENSHOT_SOFTWARE_REGEX.test(exifData.Software)
-    ) {
-      return {
-        hasExif: true,
-        isValid: false,
-        isScreenshot: true,
-        errorMessage: '스크린샷 도구로 캡처된 사진은 등록할 수 없습니다. 카메라로 직접 촬영한 원본을 올려주세요.',
-      };
+    if (exifData.Software && typeof exifData.Software === 'string') {
+      if (SCREENSHOT_SOFTWARE_REGEX.test(exifData.Software)) {
+        return {
+          hasExif: true,
+          isValid: false,
+          isScreenshot: true,
+          audit: cameraAudit,
+          errorMessage: '스크린샷 도구로 캡처된 사진은 등록할 수 없습니다. 카메라로 직접 촬영한 원본을 올려주세요.',
+        };
+      }
+      if (EDIT_AI_SOFTWARE_REGEX.test(exifData.Software)) {
+        return {
+          hasExif: true,
+          isValid: false,
+          audit: cameraAudit,
+          errorMessage: `편집/메타데이터 도구 흔적(${exifData.Software})이 포함된 사진은 등록할 수 없습니다. 무보정 카메라 원본을 올려주세요.`,
+        };
+      }
     }
 
-    // 카메라 하드웨어 및 광학 센서 정보 검증 (카메라 원본 증명)
-    // Make(제조사: Apple, Samsung 등), Model(기기명), 조리개(FNumber), 셔터속도(ExposureTime), 감도(ISO), 초점거리(FocalLength)
-    const hasCameraHardware = Boolean(
-      exifData.Make ||
-      exifData.Model ||
+    // 하드웨어 제조사/모델 + 광학 노출 파라미터(F값/셔터/ISO/초점거리) 검증
+    const hasDeviceTag = Boolean(exifData.Make || exifData.Model || exifData.LensModel);
+    const hasOpticalExposure = Boolean(
       exifData.FNumber !== undefined ||
       exifData.ExposureTime !== undefined ||
       exifData.ISO !== undefined ||
       exifData.FocalLength !== undefined
     );
 
-    if (!hasCameraHardware) {
+    if (!hasDeviceTag || !hasOpticalExposure) {
       return {
         hasExif: false,
         isValid: false,
-        errorMessage: '카메라 하드웨어 촬영 정보가 확인되지 않습니다. 스마트폰 카메라 원본 사진이나 시간 정보가 포함된 카카오톡 사진을 올려주세요.',
+        audit: cameraAudit,
+        errorMessage: '카메라 하드웨어 및 광학 노출 정보(조리개/셔터/ISO 등)가 확인되지 않습니다. 카메라 원본 사진을 올려주세요.',
       };
     }
 
-    // 촬영 일시(날짜 및 시각) 파싱
-    let photoDate = '';
-    let photoTime = '';
-    let hours = 0;
-    let minutes = 0;
-
-    if (typeof rawDate === 'string') {
-      const match = rawDate.match(/^(\d{4})[:\-](\d{2})[:\-](\d{2})\s+(\d{2}):(\d{2})/);
-      if (match) {
-        photoDate = `${match[1]}-${match[2]}-${match[3]}`;
-        photoTime = `${match[4]}:${match[5]}`;
-        hours = parseInt(match[4], 10);
-        minutes = parseInt(match[5], 10);
+    // EXIF 내부 타임스탬프 교차 검증 (과거 사진의 DateTimeOriginal만 변조/편집 후 재저장 탐지)
+    if (pOrig && pCreate && Math.abs(pOrig.ms - pCreate.ms) > 5 * 60 * 1000) {
+      return {
+        hasExif: true,
+        isValid: false,
+        photoDate: pOrig.date,
+        photoTime: pOrig.time,
+        audit: cameraAudit,
+        errorMessage: `촬영 시각(${pOrig.iso})과 생성 시각(${pCreate.iso})이 일치하지 않아 메타데이터 변조가 의심됩니다.`,
+      };
+    }
+    if (pOrig && pModify) {
+      if (pModify.ms - pOrig.ms > 30 * 60 * 1000 || pOrig.ms - pModify.ms > 5 * 60 * 1000) {
+        return {
+          hasExif: true,
+          isValid: false,
+          photoDate: pOrig.date,
+          photoTime: pOrig.time,
+          audit: cameraAudit,
+          errorMessage: `원본 촬영 시각(${pOrig.iso})과 파일 수정 시각(${pModify.iso}) 차이가 커서 재저장/편집본으로 판정되었습니다.`,
+        };
       }
-    } else if (rawDate instanceof Date) {
-      const y = rawDate.getFullYear();
-      const m = String(rawDate.getMonth() + 1).padStart(2, '0');
-      const d = String(rawDate.getDate()).padStart(2, '0');
-      const h = String(rawDate.getHours()).padStart(2, '0');
-      const min = String(rawDate.getMinutes()).padStart(2, '0');
-      photoDate = `${y}-${m}-${d}`;
-      photoTime = `${h}:${min}`;
-      hours = rawDate.getHours();
-      minutes = rawDate.getMinutes();
     }
 
-    if (!photoDate || !photoTime) {
-      return {
-        hasExif: false,
-        isValid: false,
-        errorMessage: '촬영 일시 형식을 확인할 수 없습니다. 카메라 원본 사진을 올려주세요.',
-      };
-    }
+    const { date: photoDate, time: photoTime, hours, minutes } = parsedPrimary;
 
-    // 촬영 날짜 일치 검증
     if (photoDate !== targetDate) {
       return {
         hasExif: true,
         isValid: false,
         photoDate,
         photoTime,
+        audit: cameraAudit,
         errorMessage: `해당 타임대에 촬영된 사진이 아닙니다 : ${photoDate} ${photoTime}`,
       };
     }
 
-    // 식사 타임대 일치 검증
     if (!isWithinMealSlot(targetSlot, hours, minutes)) {
       return {
         hasExif: true,
         isValid: false,
         photoDate,
         photoTime,
+        audit: cameraAudit,
         errorMessage: `해당 타임대에 촬영된 사진이 아닙니다 : ${photoDate} ${photoTime}`,
       };
     }
 
-    // 카메라 원본 검증 성공
     return {
       hasExif: true,
       isValid: true,
       sourceType: 'camera',
       photoDate,
       photoTime,
+      audit: cameraAudit,
     };
   } catch (error) {
     console.error('EXIF extraction error:', error);

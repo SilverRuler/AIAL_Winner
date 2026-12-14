@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
+import exifr from 'exifr';
 import { getDatabase } from '@/lib/mongodb';
 import { MealEntry } from '@/types/meal';
 import { MEMBERS, LEGACY_MEMBERS, checkCanRegisterMeal, getKSTNow } from '@/constants/members';
@@ -139,6 +140,125 @@ function validateUploadedImageDimensions(dataUrl: string): string | null {
   return null;
 }
 
+function parseServerExifDateMs(raw: unknown): { date: string; time: string; hours: number; minutes: number; ms: number; iso: string } | null {
+  if (!raw) return null;
+  if (typeof raw === 'string') {
+    const m = raw.match(/^(\d{4})[:\-](\d{2})[:\-](\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return null;
+    const [, y, mo, d, h, min, sec] = m;
+    const s = sec || '00';
+    return {
+      date: `${y}-${mo}-${d}`,
+      time: `${h}:${min}`,
+      hours: parseInt(h, 10),
+      minutes: parseInt(min, 10),
+      ms: new Date(`${y}-${mo}-${d}T${h}:${min}:${s}+09:00`).getTime(),
+      iso: `${y}-${mo}-${d} ${h}:${min}:${s}`,
+    };
+  }
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    const y = raw.getFullYear();
+    const mo = String(raw.getMonth() + 1).padStart(2, '0');
+    const d = String(raw.getDate()).padStart(2, '0');
+    const h = String(raw.getHours()).padStart(2, '0');
+    const min = String(raw.getMinutes()).padStart(2, '0');
+    const sec = String(raw.getSeconds()).padStart(2, '0');
+    return {
+      date: `${y}-${mo}-${d}`,
+      time: `${h}:${min}`,
+      hours: raw.getHours(),
+      minutes: raw.getMinutes(),
+      ms: raw.getTime(),
+      iso: `${y}-${mo}-${d} ${h}:${min}:${sec}`,
+    };
+  }
+  return null;
+}
+
+function sanitizeExifAuditForDb(rawAudit: any) {
+  if (!rawAudit || typeof rawAudit !== 'object') return undefined;
+  const { headerSliceBase64: _drop, ...rest } = rawAudit;
+  return rest;
+}
+
+async function verifyExifAuditOnServer(
+  rawAudit: any,
+  mealDate: string,
+  targetSlot: string
+): Promise<string | null> {
+  if (!rawAudit || typeof rawAudit !== 'object' || !rawAudit.sourceType) {
+    return '원본 사진 메타데이터 감사 정보가 누락되었습니다. 페이지를 새로고침 후 다시 등록해주세요.';
+  }
+
+  const ow = Number(rawAudit.origWidth);
+  const oh = Number(rawAudit.origHeight);
+  if (ow > 0 && oh > 0) {
+    const maxDim = Math.max(ow, oh);
+    const minDim = Math.min(ow, oh);
+    if (maxDim / minDim >= 2.08) {
+      return '스마트폰 화면 캡처(스크린샷) 비율의 이미지는 등록할 수 없습니다.';
+    }
+    if (maxDim < 1080) {
+      return `웹 다운로드·저해상도 원본(${ow}×${oh})은 등록할 수 없습니다.`;
+    }
+  }
+
+  const sw = typeof rawAudit.software === 'string' ? rawAudit.software : '';
+  if (/(screenshot|screen capture|snipping|exiftool|photoshop|lightroom|gimp|snapseed|meitu|beautycam|midjourney|dall-e|openai|firefly|stable diffusion|c2pa|gemini)/i.test(sw)) {
+    return `편집/AI 소프트웨어 흔적(${sw})이 감지된 사진은 등록할 수 없습니다.`;
+  }
+
+  // 원본 128KB 헤더 바이너리 서버 직접 검증 (C2PA / ExifTool / JPEG EXIF 교차 검증)
+  if (typeof rawAudit.headerSliceBase64 === 'string' && rawAudit.headerSliceBase64.length > 0) {
+    const buf = Buffer.from(rawAudit.headerSliceBase64.slice(0, 260000), 'base64');
+    const ascii = buf.toString('latin1');
+    const hit = ascii.match(/(c2pa|trainedAlgorithmicMedia|Made with Google AI|Adobe Firefly|ExifTool|DALL-E|Midjourney|Stable Diffusion)/i);
+    if (hit) {
+      return `AI 생성 또는 메타데이터 편집 도구 흔적(${hit[1]})이 서버 헤더 검증에서 감지되었습니다.`;
+    }
+
+    if (rawAudit.sourceType === 'camera') {
+      const isHeic = buf.length >= 12 && ascii.slice(4, 12).includes('ftyp');
+      const parsed = await exifr
+        .parse(buf, {
+          pick: ['DateTimeOriginal', 'CreateDate', 'DateTimeDigitized', 'ModifyDate', 'Make', 'Model', 'LensModel', 'Software', 'FNumber', 'ExposureTime', 'ISO', 'FocalLength'],
+          reviveValues: false,
+        })
+        .catch(() => null);
+
+      if (parsed) {
+        const pOrig = parseServerExifDateMs(parsed.DateTimeOriginal);
+        const pCreate = parseServerExifDateMs(parsed.CreateDate || parsed.DateTimeDigitized);
+        const pModify = parseServerExifDateMs(parsed.ModifyDate);
+        const primary = pOrig || pCreate || pModify;
+        if (!primary) {
+          return '서버 EXIF 검증: 촬영 일시 태그를 확인할 수 없습니다.';
+        }
+        const slotErr = validateExifAgainstSlot(`${primary.date} ${primary.time}`, mealDate, targetSlot);
+        if (slotErr) return slotErr;
+
+        const hasDev = Boolean(parsed.Make || parsed.Model || parsed.LensModel);
+        const hasOpt = Boolean(parsed.FNumber !== undefined || parsed.ExposureTime !== undefined || parsed.ISO !== undefined || parsed.FocalLength !== undefined);
+        if (!hasDev || !hasOpt) {
+          return '서버 EXIF 검증: 카메라 하드웨어/광학 노출 정보가 부족합니다.';
+        }
+        if (pOrig && pCreate && Math.abs(pOrig.ms - pCreate.ms) > 5 * 60 * 1000) {
+          return '서버 EXIF 검증: 촬영 시각과 생성 시각이 불일치합니다.';
+        }
+        if (pOrig && pModify && (pModify.ms - pOrig.ms > 30 * 60 * 1000 || pOrig.ms - pModify.ms > 5 * 60 * 1000)) {
+          return '서버 EXIF 검증: 촬영 시각과 파일 수정 시각이 불일치합니다.';
+        }
+      } else if (!isHeic) {
+        return '서버 EXIF 검증: JPEG 헤더에서 원본 카메라 EXIF를 확인할 수 없습니다.';
+      }
+    }
+  } else if (rawAudit.sourceType === 'camera') {
+    return '서버 EXIF 검증: 원본 헤더 데이터가 누락되었습니다.';
+  }
+
+  return null;
+}
+
 function validateExifAgainstSlot(
   exifTakenAt: unknown,
   mealDate: string,
@@ -245,6 +365,7 @@ export async function GET(request: NextRequest) {
       uaPlatform: undefined, // UI 노출 방지
       uaMobile: undefined, // UI 노출 방지
       authorDeviceId: undefined, // UI 노출 방지
+      exifAudit: undefined, // UI 노출 방지
       viewedIps: undefined, // UI 노출 방지 (몽고디비 내부에만 기록)
       likedIps: undefined, // UI 노출 방지 (몽고디비 내부에만 기록)
       views: typeof m.views === 'number' ? m.views : 0,
@@ -293,7 +414,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { date, time, slot, member, menuName, comment, imageUrl, imageUrls, isNoPhoto, exifTakenAt, adminId, adminPw } = body;
+    const { date, time, slot, member, menuName, comment, imageUrl, imageUrls, isNoPhoto, exifTakenAt, exifAudit, adminId, adminPw } = body;
 
     const isAdmin =
       (adminId === ADMIN_ID && adminPw === ADMIN_PW) ||
@@ -372,6 +493,10 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ success: false, message: dimErr }, { status: 400 });
           }
         }
+      }
+      const auditErr = await verifyExifAuditOnServer(exifAudit, mealDate, targetSlot);
+      if (auditErr) {
+        return NextResponse.json({ success: false, message: auditErr }, { status: 400 });
       }
       const exifError = validateExifAgainstSlot(exifTakenAt, mealDate, targetSlot);
       if (exifError) {
@@ -477,6 +602,7 @@ export async function POST(request: NextRequest) {
         uaPlatform: undefined,
         uaMobile: undefined,
         authorDeviceId: undefined,
+        exifAudit: undefined,
         viewedIps: undefined,
         likedIps: undefined,
         hasLiked: false,
@@ -531,7 +657,7 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   try {
     const body = await request.json();
-    const { id, menuName, comment, slot, member, imageUrl, exifTakenAt, adminId, adminPw } = body;
+    const { id, menuName, comment, slot, member, imageUrl, exifTakenAt, exifAudit, adminId, adminPw } = body;
 
     if (!id) {
       return NextResponse.json(
@@ -661,6 +787,10 @@ export async function PATCH(request: NextRequest) {
         if (dimErr) {
           return NextResponse.json({ success: false, message: dimErr }, { status: 400 });
         }
+        const auditErr = await verifyExifAuditOnServer(exifAudit, effDate, effSlot);
+        if (auditErr) {
+          return NextResponse.json({ success: false, message: auditErr }, { status: 400 });
+        }
         const exifError = validateExifAgainstSlot(exifTakenAt, effDate, effSlot);
         if (exifError) {
           return NextResponse.json({ success: false, message: exifError }, { status: 400 });
@@ -682,6 +812,8 @@ export async function PATCH(request: NextRequest) {
         updateFields.exifTakenAt = isAdmin ? `${exifTakenAt} (관리자 수정)` : exifTakenAt;
       }
       updateFields.imageEditedAt = Date.now();
+      const cleanAudit = sanitizeExifAuditForDb(exifAudit);
+      if (cleanAudit) updateFields.exifAudit = cleanAudit;
     }
 
     if (db) {

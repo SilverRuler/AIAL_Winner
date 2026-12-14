@@ -3,7 +3,7 @@
 import React, { useState, useRef } from 'react';
 import { X, Lock, AlertCircle, Loader2, ShieldCheck, UserCheck, Camera, ImageUp, Trash2 } from 'lucide-react';
 import { MEMBERS } from '@/constants/members';
-import { MealSlot } from '@/types/meal';
+import { MealExifAudit, MealSlot } from '@/types/meal';
 import { compressImageToDataUrl } from '@/lib/storage';
 import { validateMealImageExif } from '@/lib/exif';
 
@@ -25,6 +25,7 @@ interface AdminAuthModalProps {
       member?: string;
       imageUrl?: string;
       exifTakenAt?: string;
+      exifAudit?: MealExifAudit;
     }
   ) => Promise<void>;
   initialMenuName?: string;
@@ -67,6 +68,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
   // 사진 교체 상태
   const [newImageUrl, setNewImageUrl] = useState('');
   const [newExifTakenAt, setNewExifTakenAt] = useState('');
+  const [newExifAudit, setNewExifAudit] = useState<MealExifAudit | undefined>(undefined);
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [imageNotice, setImageNotice] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -98,6 +100,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
       setErrorMsg('');
       setNewImageUrl('');
       setNewExifTakenAt('');
+      setNewExifAudit(undefined);
       setImageNotice('');
       setIsProcessingImage(false);
     }
@@ -139,6 +142,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
           ? `${exifCheck.photoDate} ${exifCheck.photoTime}`
           : '';
       setNewExifTakenAt(takenAt);
+      setNewExifAudit(exifCheck.audit);
       setImageNotice(
         takenAt ? `촬영 일시 확인됨: ${takenAt}` : '사진이 선택되었습니다.'
       );
@@ -199,7 +203,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
               comment,
               member: canChangeMember ? member : undefined,
               ...(newImageUrl && !isJudged
-                ? { imageUrl: newImageUrl, exifTakenAt: newExifTakenAt }
+                ? { imageUrl: newImageUrl, exifTakenAt: newExifTakenAt, exifAudit: newExifAudit }
                 : {}),
             }
           : undefined

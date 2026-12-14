@@ -19,7 +19,7 @@ import {
   ImageIcon,
 } from 'lucide-react';
 import { fireSafeConfetti } from '@/lib/confetti';
-import { MealSlot, MealEntry } from '@/types/meal';
+import { MealExifAudit, MealSlot, MealEntry } from '@/types/meal';
 import {
   MEMBERS,
   MEAL_SLOTS,
@@ -71,6 +71,7 @@ export const NewMealModal: React.FC<NewMealModalProps> = ({
     sourceType?: 'camera' | 'kakaotalk' | 'live_camera';
     isAdminBypass?: boolean;
     bypassReason?: string;
+    audit?: MealExifAudit;
   } | null>(null);
   const [exifRejectInfo, setExifRejectInfo] = useState<{
     photoDate?: string;
@@ -251,6 +252,7 @@ export const NewMealModal: React.FC<NewMealModalProps> = ({
           sourceType: exifCheck.sourceType || 'camera',
           isAdminBypass: true,
           bypassReason: exifCheck.errorMessage || '메타데이터 제한 우회',
+          audit: exifCheck.audit ? { ...exifCheck.audit, sourceType: 'admin_bypass' } : { sourceType: 'admin_bypass' },
         });
       } else {
         // 검증 통과 시 거부 로그 초기화 및 승인 정보 저장
@@ -261,6 +263,7 @@ export const NewMealModal: React.FC<NewMealModalProps> = ({
             photoTime: exifCheck.photoTime,
             sourceType: exifCheck.sourceType,
             isAdminBypass: false,
+            audit: exifCheck.audit,
           });
           if (exifCheck.sourceType === 'live_camera') {
             isDirectCameraRef.current = true;
@@ -403,6 +406,7 @@ export const NewMealModal: React.FC<NewMealModalProps> = ({
             sourceType: reCheck.sourceType || 'camera',
             isAdminBypass: true,
             bypassReason: reCheck.errorMessage || '타임대 제한 우회',
+            audit: reCheck.audit ? { ...reCheck.audit, sourceType: 'admin_bypass' } : { sourceType: 'admin_bypass' },
           });
         }
       } else {
@@ -413,6 +417,7 @@ export const NewMealModal: React.FC<NewMealModalProps> = ({
             photoTime: reCheck.photoTime,
             sourceType: reCheck.sourceType,
             isAdminBypass: false,
+            audit: reCheck.audit,
           });
         } else {
           setExifInfo(null);
@@ -512,6 +517,7 @@ export const NewMealModal: React.FC<NewMealModalProps> = ({
         imageUrls: isNoPhotoSubmission ? [] : uploadedList,
         isNoPhoto: isNoPhotoSubmission,
         exifTakenAt: finalExifTakenAt,
+        exifAudit: isNoPhotoSubmission ? undefined : exifInfo?.audit,
         adminId: checkAdmin ? effAdminId : undefined,
         adminPw: checkAdmin ? effAdminPw : undefined,
       };

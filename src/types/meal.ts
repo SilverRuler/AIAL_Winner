@@ -1,5 +1,25 @@
 export type MealSlot = '아침' | '점심' | '저녁';
 
+export interface MealExifAudit {
+  sourceType?: 'camera' | 'live_camera' | 'kakaotalk' | 'admin_bypass';
+  origWidth?: number;
+  origHeight?: number;
+  fileName?: string;
+  fileSize?: number;
+  fileLastModified?: number;
+  make?: string;
+  model?: string;
+  lensModel?: string;
+  software?: string;
+  dateTimeOriginal?: string;
+  createDate?: string;
+  modifyDate?: string;
+  offsetTimeOriginal?: string;
+  subSecTimeOriginal?: string;
+  hasGps?: boolean;
+  headerSliceBase64?: string;
+}
+
 export interface Member {
   id: string;
   name: string;
@@ -55,6 +75,7 @@ export interface MealEntry {
   uaPlatform?: string; // 몽고디비 내부 기록용 Sec-CH-UA-Platform (UI 비공개)
   uaMobile?: string; // 몽고디비 내부 기록용 Sec-CH-UA-Mobile (UI 비공개)
   authorDeviceId?: string; // 몽고디비 내부 기록용 작성 기기 식별 쿠키 ID (UI 비공개)
+  exifAudit?: MealExifAudit; // 몽고디비 내부 감사 로그용 원본 EXIF 메타데이터 (UI 비공개)
 }
 
 export interface MealSlotSummary {

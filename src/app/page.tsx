@@ -1077,6 +1077,7 @@ export default function Home() {
       member?: string;
       imageUrl?: string;
       exifTakenAt?: string;
+      exifAudit?: unknown;
     }
   ) => {
     if (!adminTargetMeal) return;
@@ -1133,7 +1134,7 @@ export default function Home() {
           comment: editData.comment,
           ...(editData.member !== undefined ? { member: editData.member } : {}),
           ...(editData.imageUrl
-            ? { imageUrl: editData.imageUrl, exifTakenAt: editData.exifTakenAt }
+            ? { imageUrl: editData.imageUrl, exifTakenAt: editData.exifTakenAt, ...(editData.exifAudit ? { exifAudit: editData.exifAudit } : {}) }
             : {}),
           ...(hasAdminCreds ? { adminId, adminPw } : {}),
         }),

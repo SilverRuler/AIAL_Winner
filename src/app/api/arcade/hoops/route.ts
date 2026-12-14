@@ -13,12 +13,12 @@ import { getAllMemberTicketBalances, grantGachaTickets, recordGachaLog, releaseD
  */
 export const dynamic = 'force-dynamic';
 const DAILY = 5;
-const GAME_MS = 30_000;
+const GAME_MS = 15_000;
 const TIERS: [number, number][] = [
-  [30, 4],
-  [20, 3],
-  [10, 2],
-  [6, 1],
+  [16, 4],
+  [10, 3],
+  [6, 2],
+  [4, 1],
 ];
 const rewardOf = (s: number) => TIERS.find(([th]) => s >= th)?.[1] || 0;
 type Run = { member: string; start: number };

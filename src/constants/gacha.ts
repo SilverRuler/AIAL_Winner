@@ -331,6 +331,320 @@ function buildPusherCapsuleLayout28(): readonly PusherSeat[] {
 
 const PUSHER_CAPSULE_LAYOUT: readonly PusherSeat[] = buildPusherCapsuleLayout28();
 
+function quatFromYaw(yaw: number): [number, number, number, number] {
+  const half = yaw / 2;
+  return [0, Number(Math.sin(half).toFixed(4)), 0, Number(Math.cos(half).toFixed(4))];
+}
+
+function isInChuteZone(x: number, z: number, padX = -0.20, padZ = 0.00): boolean {
+  return x < padX && z > padZ;
+}
+
+function scatterFloorCoords(opts: {
+  count: number;
+  xMin: number;
+  xMax: number;
+  zMin: number;
+  zMax: number;
+  minDist: number;
+  isForbidden?: (x: number, z: number) => boolean;
+  seedPts?: Array<[number, number]>;
+}): Array<[number, number]> {
+  const { count, xMin, xMax, zMin, zMax, minDist, isForbidden } = opts;
+  const pts: Array<[number, number]> = [];
+  const allPts: Array<[number, number]> = opts.seedPts ? [...opts.seedPts] : [];
+  let minD = minDist;
+
+  for (let round = 0; round < 3 && pts.length < count; round++) {
+    const reqDistSq = minD * minD;
+    for (let attempt = 0; attempt < 900 && pts.length < count; attempt++) {
+      const x = Number((xMin + Math.random() * (xMax - xMin)).toFixed(3));
+      const z = Number((zMin + Math.random() * (zMax - zMin)).toFixed(3));
+      if (isForbidden?.(x, z)) continue;
+      let tooClose = false;
+      for (let i = 0; i < allPts.length; i++) {
+        const dx = x - allPts[i][0];
+        const dz = z - allPts[i][1];
+        if (dx * dx + dz * dz < reqDistSq) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (!tooClose) {
+        const pt: [number, number] = [x, z];
+        pts.push(pt);
+        allPts.push(pt);
+      }
+    }
+    minD *= 0.86;
+  }
+
+  // 격자 폴백: 어떤 경우에도 count 개수만큼 겹치지 않게 보장
+  if (pts.length < count) {
+    const cols = 10;
+    const rows = 10;
+    const candidates: Array<[number, number]> = [];
+    for (let ix = 0; ix < cols; ix++) {
+      for (let iz = 0; iz < rows; iz++) {
+        const x = xMin + ((ix + 0.5) / cols) * (xMax - xMin);
+        const z = zMin + ((iz + 0.5) / rows) * (zMax - zMin);
+        if (!isForbidden?.(x, z)) candidates.push([Number(x.toFixed(3)), Number(z.toFixed(3))]);
+      }
+    }
+    const order = shuffleIndices(candidates.map((_, i) => i));
+    for (const idx of order) {
+      if (pts.length >= count) break;
+      const [x, z] = candidates[idx];
+      const ok = allPts.every(([ox, oz]) => (x - ox) ** 2 + (z - oz) ** 2 >= (minD * 0.72) ** 2);
+      if (ok) {
+        pts.push([x, z]);
+        allPts.push([x, z]);
+      }
+    }
+    for (const idx of order) {
+      if (pts.length >= count) break;
+      pts.push(candidates[idx]);
+    }
+  }
+
+  return pts.slice(0, count);
+}
+
+function generatePusherRandomLayout(count: number): Array<{ pose: { position: [number, number, number]; quaternion: [number, number, number, number] }; seatIndex: number }> {
+  const deckY = Number((PUSHER_DECK_Y + PUSHER_CAPSULE_HEIGHT / 2 + 0.008).toFixed(3));
+  const pitY0 = Number((PLUSH_FLOOR_Y + PUSHER_CAPSULE_HEIGHT / 2 + 0.008).toFixed(3));
+  const pitY1 = Number((PLUSH_FLOOR_Y + PUSHER_CAPSULE_HEIGHT * 1.5 + 0.014).toFixed(3));
+
+  const deckCount = Math.min(PUSHER_DECK_COUNT, count);
+  const pitTotal = Math.max(0, count - deckCount);
+  const pitTopCount = pitTotal > 14 ? Math.min(6, pitTotal - 14) : 0;
+  const pitBaseCount = pitTotal - pitTopCount;
+
+  const deckPts = scatterFloorCoords({
+    count: deckCount,
+    xMin: -1.50,
+    xMax: -0.70,
+    zMin: -0.45,
+    zMax: 0.28,
+    minDist: 0.35,
+  });
+  const pitBasePts = scatterFloorCoords({
+    count: pitBaseCount,
+    xMin: -0.18,
+    xMax: 1.50,
+    zMin: -1.42,
+    zMax: 1.12,
+    minDist: 0.36,
+  });
+  const pitTopPts = scatterFloorCoords({
+    count: pitTopCount,
+    xMin: 0.04,
+    xMax: 1.36,
+    zMin: -1.24,
+    zMax: 0.86,
+    minDist: 0.42,
+  });
+
+  // 포켓몬 종류(이상해씨/꼬부기/파이리)를 랜덤 셔플
+  const typeSlots = shuffleIndices(Array.from({ length: count }, (_, i) => i));
+  const poses: Array<{ position: [number, number, number]; quaternion: [number, number, number, number] }> = [
+    ...deckPts.map(([x, z]) => ({ position: [x, deckY, z] as [number, number, number], quaternion: quatFromYaw(Math.random() * Math.PI * 2) })),
+    ...pitBasePts.map(([x, z]) => ({ position: [x, pitY0, z] as [number, number, number], quaternion: quatFromYaw(Math.random() * Math.PI * 2) })),
+    ...pitTopPts.map(([x, z]) => ({ position: [x, pitY1, z] as [number, number, number], quaternion: quatFromYaw(Math.random() * Math.PI * 2) })),
+  ];
+  return poses.map((pose, i) => ({ pose, seatIndex: typeSlots[i] ?? i }));
+}
+
+function generateSeesawRandomLayout(count: number): Array<{ pose: { position: [number, number, number]; quaternion: [number, number, number, number] }; seatIndex: number }> {
+  const floorY = Number((PLUSH_FLOOR_Y + 0.105).toFixed(3));
+  // #20 아스카(시소): LAUNCH 발사대에 고정 배치 금지, DROP 존(x < -0.18 && z > -0.05) 회피 + 선반/시소판 회피하여 전체 랜덤 배치
+  const isForbiddenSeesaw = (x: number, z: number): boolean => {
+    if (isInChuteZone(x, z, -0.18, -0.05)) return true; // DROP 존 및 칸막이 벽 회피
+    if (x >= -0.72 && x <= 1.56 && z <= -0.68) return true; // 뒤쪽 쇠추 선반 영역 회피
+    if (x >= -0.52 && x <= 1.72 && z >= -0.30 && z <= 0.98) return true; // 시소판(LAUNCH 포함)·축·범퍼 영역 회피
+    return false;
+  };
+  const pts = scatterFloorCoords({
+    count,
+    xMin: -1.28,
+    xMax: 1.28,
+    zMin: -1.12,
+    zMax: 1.32,
+    minDist: 0.45,
+    isForbidden: isForbiddenSeesaw,
+  });
+  return pts.map(([x, z], i) => {
+    // 좁은 가로 통로(전방 스트립 또는 중앙 통로)에서는 X축 방향으로 눕혀 벽/시소판 간섭 방지
+    const inNarrowZBand = (z > 0.96) || (z >= -0.68 && z <= -0.30 && x > -0.72);
+    const yaw = inNarrowZBand
+      ? (Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2) + (Math.random() - 0.5) * 0.42
+      : Math.random() * Math.PI * 2;
+    return {
+      pose: { position: [x, floorY, z], quaternion: quatFromYaw(yaw) },
+      seatIndex: i,
+    };
+  });
+}
+
+function generateMachineRandomPoses(
+  slotIndex: number,
+  count: number,
+  existingSeatIndices?: number[]
+): Array<{ pose: { position: [number, number, number]; quaternion: [number, number, number, number] }; seatIndex: number }> {
+  const safeSlot = normalizeMachineIndex(slotIndex, 0);
+
+  if (isPusherSlot(safeSlot)) {
+    return generatePusherRandomLayout(count);
+  }
+  if (isSeesawSlot(safeSlot)) {
+    return generateSeesawRandomLayout(count);
+  }
+  if (isMagnetSlot(safeSlot)) {
+    const pts = scatterFloorCoords({
+      count,
+      xMin: -1.22,
+      xMax: 1.22,
+      zMin: -1.12,
+      zMax: 1.24,
+      minDist: 0.56,
+      isForbidden: (x, z) => isInChuteZone(x, z, -0.22, 0.04),
+    });
+    return pts.map(([x, z], i) => ({
+      pose: { position: [x, Number((PLUSH_FLOOR_Y + 0.09).toFixed(3)), z], quaternion: quatFromYaw(Math.random() * Math.PI * 2) },
+      seatIndex: existingSeatIndices?.[i] ?? i,
+    }));
+  }
+  if (isTurntableSlot(safeSlot)) {
+    const seats = existingSeatIndices && existingSeatIndices.length === count
+      ? [...existingSeatIndices]
+      : shuffleIndices([0, 1, 2, 3, 4]).slice(0, count);
+    const baseAngle = Math.random() * Math.PI * 2;
+    const onDiscCount = Math.min(3, count);
+    const floorCount = Math.max(0, count - onDiscCount);
+    const floorPts = scatterFloorCoords({
+      count: floorCount,
+      xMin: -1.22,
+      xMax: 1.32,
+      zMin: -1.24,
+      zMax: 1.30,
+      minDist: 0.72,
+      isForbidden: (x, z) =>
+        isInChuteZone(x, z, -0.22, 0.04) ||
+        Math.hypot(x - TURNTABLE_CENTER_X, z - TURNTABLE_CENTER_Z) < TURNTABLE_RADIUS + 0.34,
+    });
+    return seats.map((seatIdx, i) => {
+      const { h: th } = getItemDimensions(safeSlot, seatIdx);
+      if (i < onDiscCount) {
+        const ang = baseAngle + (i * 2 * Math.PI) / 3 + (Math.random() - 0.5) * 0.45;
+        const radius = 0.44 + Math.random() * 0.28;
+        const px = Number((TURNTABLE_CENTER_X + Math.cos(ang) * radius).toFixed(3));
+        const pz = Number((TURNTABLE_CENTER_Z + Math.sin(ang) * radius).toFixed(3));
+        const tYaw = -ang + (Math.random() - 0.5) * 0.4;
+        return {
+          pose: {
+            position: [px, Number((TURNTABLE_TOP_Y + (th * PLUSH_MOUND_SCALE) / 2 + 0.02).toFixed(3)), pz],
+            quaternion: quatFromYaw(tYaw),
+          },
+          seatIndex: seatIdx,
+        };
+      }
+      const [fx, fz] = floorPts[i - onDiscCount] ?? [1.28, 1.24];
+      return {
+        pose: {
+          position: [fx, Number((PLUSH_FLOOR_Y + (th * PLUSH_MOUND_SCALE) / 2 + 0.02).toFixed(3)), fz],
+          quaternion: quatFromYaw(Math.random() * Math.PI * 2),
+        },
+        seatIndex: seatIdx,
+      };
+    });
+  }
+  if (isGimmickSlot(safeSlot)) {
+    const seats = existingSeatIndices && existingSeatIndices.length === count
+      ? [...existingSeatIndices]
+      : shuffleIndices([0, 1, 2, 3, 4]).slice(0, count);
+    const pts = scatterFloorCoords({
+      count,
+      xMin: -1.20,
+      xMax: 1.20,
+      zMin: -1.10,
+      zMax: 1.22,
+      minDist: 0.66,
+      isForbidden: (x, z) => isInChuteZone(x, z, -0.22, 0.04),
+    });
+    return seats.map((seatIdx, i) => {
+      const g = getGimmickSeat(seatIdx);
+      const [gx, gz] = pts[i] ?? [g.x, g.z];
+      const gy = Number((PLUSH_FLOOR_Y + g.h / 2 + 0.02).toFixed(3));
+      return {
+        pose: { position: [gx, gy, gz], quaternion: quatFromYaw(Math.random() * Math.PI * 2) },
+        seatIndex: seatIdx,
+      };
+    });
+  }
+  if (isBigCraneSlot(safeSlot)) {
+    const { h: bh } = getBoxDimensions(safeSlot);
+    const by = Number((PLUSH_FLOOR_Y + (bh * PLUSH_MOUND_SCALE) / 2 + 0.02).toFixed(3));
+    return Array.from({ length: count }, (_, i) => ({
+      pose: {
+        position: [0, by, -0.25] as [number, number, number],
+        quaternion: quatFromYaw((Math.random() - 0.5) * 0.9),
+      },
+      seatIndex: existingSeatIndices?.[i] ?? i,
+    }));
+  }
+  if (isPlushSlot(safeSlot)) {
+    const { h } = getBoxDimensions(safeSlot);
+    const baseY = Number((PLUSH_FLOOR_Y + (h * PLUSH_MOUND_SCALE) / 2 + 0.02).toFixed(3));
+    const pts = scatterFloorCoords({
+      count,
+      xMin: -1.18,
+      xMax: 1.18,
+      zMin: -1.10,
+      zMax: 1.22,
+      minDist: 0.72,
+      isForbidden: (x, z) => isInChuteZone(x, z, -0.22, 0.04),
+    });
+    return pts.map(([x, z], i) => ({
+      pose: { position: [x, baseY, z], quaternion: quatFromYaw(Math.random() * Math.PI * 2) },
+      seatIndex: existingSeatIndices?.[i] ?? i,
+    }));
+  }
+
+  // 일반 2-Bar 피규어(#1,#3,#4,#6,#7,#9,#10,#12) 및 캡슐(#15): 브릿지 위 X·Z 랜덤 위치 + 안정 각도
+  const [_, restY, __] = getRestingBoxPosition(safeSlot, 0);
+  return Array.from({ length: count }, (_, i) => {
+    const rx = Number(((Math.random() - 0.5) * 1.60).toFixed(3)); // [-0.80, +0.80]
+    const rz = Number(((Math.random() - 0.5) * 0.08).toFixed(3)); // [-0.04, +0.04]
+    const flip = Math.random() < 0.5 ? 0 : Math.PI;
+    const ryaw = flip + (Math.random() - 0.5) * 0.62; // ±18° 기울기로 양쪽 봉 위에 안정 안착
+    return {
+      pose: { position: [rx, restY, rz] as [number, number, number], quaternion: quatFromYaw(ryaw) },
+      seatIndex: existingSeatIndices?.[i] ?? i,
+    };
+  });
+}
+
+export function resetMachineItemsRandomly(machineIndex: number, existingItems: GachaBoxItem[]): GachaBoxItem[] {
+  const safeSlot = normalizeMachineIndex(machineIndex, 0);
+  if (existingItems.length === 0) return [];
+  const generated = generateMachineRandomPoses(
+    safeSlot,
+    existingItems.length,
+    existingItems.map((it) => it.seatIndex ?? 0)
+  );
+  return existingItems.map((item, idx) => {
+    const g = generated[idx];
+    return {
+      ...item,
+      slotIndex: safeSlot,
+      seatIndex: g.seatIndex,
+      position: g.pose.position,
+      quaternion: g.pose.quaternion,
+      isInitialState: true,
+    };
+  });
+}
+
 export function getPusherCapsulePose(
   seatIndex: number = 0
 ): { position: [number, number, number]; quaternion: [number, number, number, number] } {
@@ -707,28 +1021,27 @@ export function isBoxAtInitialPose(
 
 export function createSingleMachineItems(machineIndex: number, nowTs = Date.now()): GachaBoxItem[] {
   const safeSlot = normalizeMachineIndex(machineIndex, 0);
-  if (isPusherSlot(safeSlot)) {
-    return applyMachineRarity(
-      Array.from({ length: PUSHER_TOTAL_COUNT }, (_, seatIdx) =>
-        createBoxForSlot(safeSlot, nowTs + seatIdx, seatIdx)
-      )
-    );
-  }
-  if (isPlushSlot(safeSlot)) {
-    const cnt = isBigCraneSlot(safeSlot)
+  const cnt = isPusherSlot(safeSlot)
+    ? PUSHER_TOTAL_COUNT
+    : isBigCraneSlot(safeSlot)
       ? BIG_CRANE_COUNT
       : isSeesawSlot(safeSlot)
         ? SEESAW_PRIZE_COUNT
         : isMagnetSlot(safeSlot)
           ? MAGNET_PRIZE_COUNT
-          : PLUSH_MOUND_COUNT;
-    return applyMachineRarity(
-      Array.from({ length: cnt }, (_, seatIdx) =>
-        createBoxForSlot(safeSlot, nowTs + seatIdx, seatIdx)
-      )
-    );
-  }
-  return applyMachineRarity([createBoxForSlot(safeSlot, nowTs, 0)]);
+          : isPlushSlot(safeSlot)
+            ? PLUSH_MOUND_COUNT
+            : 1;
+  const generated = generateMachineRandomPoses(safeSlot, cnt);
+  return applyMachineRarity(generated.map(({ pose, seatIndex }, i) => {
+    const item = createBoxForSlot(safeSlot, nowTs + i, seatIndex);
+    return {
+      ...item,
+      position: pose.position,
+      quaternion: pose.quaternion,
+      isInitialState: true,
+    };
+  }));
 }
 
 export function createInitialGachaBoxes(): GachaBoxItem[] {

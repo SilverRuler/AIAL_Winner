@@ -9,7 +9,7 @@ import {
   GACHA_TOTAL_SLOTS,
   getMachineDocId,
   getMachineLabel,
-  getRestingBoxPosition,
+  resetMachineItemsRandomly,
   isCapsuleSlot,
   isFigureSlot,
   isPlushSlot,
@@ -1009,14 +1009,7 @@ export async function POST(request: NextRequest) {
 
         const docId = getMachineDocId(idx);
         const machineLabel = getMachineLabel(idx);
-        const resetItems: GachaBoxItem[] = m.items.map((item) => ({
-          ...item,
-          slotIndex: idx,
-          seatIndex: 0,
-          position: getRestingBoxPosition(idx, 0),
-          quaternion: [0, 0, 0, 1] as [number, number, number, number],
-          isInitialState: true,
-        }));
+        const resetItems: GachaBoxItem[] = resetMachineItemsRandomly(idx, m.items);
         const summary = `🔄 운영자(텔레그램)가 [${idx + 1}번 가챠판] ${machineLabel}을(를) 중앙 정위치로 재정렬했습니다.`;
 
         await col.updateOne(

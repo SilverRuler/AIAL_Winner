@@ -705,7 +705,7 @@ function generateMachineRandomPoses(
       const rad = 0.14 + Math.sqrt((i + 0.5) / Math.max(1, count)) * 0.34;
       const px = Number((Math.cos(ang) * rad).toFixed(3));
       const pz = Number((Math.sin(ang) * rad).toFixed(3));
-      const py = Number((1.12 + (i % 3) * 0.22 + Math.random() * 0.12).toFixed(3));
+      const py = Number((1.22 + (i % 3) * 0.25 + Math.random() * 0.10).toFixed(3));
       return {
         pose: { position: [px, py, pz], quaternion: quatFromYaw(Math.random() * Math.PI * 2) },
         seatIndex: seatIdx,

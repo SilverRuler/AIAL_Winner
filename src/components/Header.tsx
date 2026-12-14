@@ -323,7 +323,7 @@ export const Header: React.FC<HeaderProps> = ({
               title="Y챠 · 가챠에서 얻은 SOL로 즐기는 트레이딩 카드 가챠"
             >
               <Layers className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300" />
-              <span>Y챠</span>
+              <span>카드</span>
             </button>
 
             {/* 6) UFO 가챠게임 버튼 (서버 설정에 따라 4000 Jolt / 4100 Rapier 즉시 스위칭 리다이렉션) */}
@@ -343,8 +343,7 @@ export const Header: React.FC<HeaderProps> = ({
               title="3D UFO 브릿지 가챠하러 가기"
             >
               <Gamepad2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-300" />
-              <span className="sm:hidden">가챠</span>
-              <span className="hidden sm:inline">가챠게임</span>
+              <span>가챠</span>
             </button>
 
             {/* 7) 식사 등록 */}

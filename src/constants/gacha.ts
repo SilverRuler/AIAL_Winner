@@ -233,14 +233,16 @@ export function getPokemonCapsuleInfo(seatIndex: number, label?: string) {
 export const SEESAW_PRIZE_COUNT = 8; // LAUNCH 3개 + 주변 바닥 산개 5개
 export const MAGNET_PRIZE_COUNT = 5;
 
-// #15 캡슐토이: 투명 드럼 내부 실제 유한 풀 (당첨 3 + 꽝 15 = 18개)
+// #15 캡슐토이: 투명 드럼 내부 실제 유한 풀 (당첨 6 [각 캐릭터 2개씩] + 꽝 30 = 36개)
 export const CAPSULE_POOL_PRIZES = [
   { key: 'zerotwo', name: '제로투', colorTheme: 'rose' as GachaColorTheme, imgSrc: '/assets/capsule_zerotwo.png', ring: '#fb7185' },
   { key: 'nami', name: '나미', colorTheme: 'gold' as GachaColorTheme, imgSrc: '/assets/capsule_nami.png', ring: '#f59e0b' },
   { key: 'yor', name: '요르 포져', colorTheme: 'purple' as GachaColorTheme, imgSrc: '/assets/capsule_yor.png', ring: '#8b5cf6' },
 ] as const;
-export const CAPSULE_POOL_MISS_COUNT = 15;
-export const CAPSULE_POOL_TOTAL = CAPSULE_POOL_PRIZES.length + CAPSULE_POOL_MISS_COUNT; // 18개
+export const CAPSULE_POOL_PRIZE_COPIES = 2;
+export const CAPSULE_POOL_PRIZE_COUNT = CAPSULE_POOL_PRIZES.length * CAPSULE_POOL_PRIZE_COPIES; // 6개
+export const CAPSULE_POOL_MISS_COUNT = 30;
+export const CAPSULE_POOL_TOTAL = CAPSULE_POOL_PRIZE_COUNT + CAPSULE_POOL_MISS_COUNT; // 36개
 
 export function getCapsulePoolInfo(item: Pick<GachaBoxItem, 'label' | 'seatIndex'>): {
   key: string;
@@ -702,10 +704,10 @@ function generateMachineRandomPoses(
       : shuffleIndices(Array.from({ length: count }, (_, i) => i));
     return seats.map((seatIdx, i) => {
       const ang = (i * 2.39996) + (Math.random() - 0.5) * 0.4;
-      const rad = 0.14 + Math.sqrt((i + 0.5) / Math.max(1, count)) * 0.34;
+      const rad = 0.12 + Math.sqrt((i + 0.5) / Math.max(1, count)) * 0.43;
       const px = Number((Math.cos(ang) * rad).toFixed(3));
       const pz = Number((Math.sin(ang) * rad).toFixed(3));
-      const py = Number((1.22 + (i % 3) * 0.25 + Math.random() * 0.10).toFixed(3));
+      const py = Number((1.16 + (i % 4) * 0.22 + Math.random() * 0.08).toFixed(3));
       return {
         pose: { position: [px, py, pz], quaternion: quatFromYaw(Math.random() * Math.PI * 2) },
         seatIndex: seatIdx,
@@ -1108,8 +1110,8 @@ export function createBoxForSlot(
   const isPusher = isPusherSlot(safeSlot);
   const poke = isPusher ? getPokemonCapsuleInfo(seatIndex) : null;
   const charLabel = isCapsuleSlot(safeSlot)
-    ? seatIndex < CAPSULE_POOL_PRIZES.length
-      ? `${CAPSULE_POOL_PRIZES[seatIndex].name} 캡슐 #15`
+    ? seatIndex < CAPSULE_POOL_PRIZE_COUNT
+      ? `${CAPSULE_POOL_PRIZES[seatIndex % CAPSULE_POOL_PRIZES.length].name} 캡슐 #15`
       : '꽝 캡슐 #15'
     : isPusher && poke
     ? `${poke.name} 캡슐 #14`

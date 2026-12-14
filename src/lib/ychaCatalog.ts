@@ -54,6 +54,16 @@ export const YCHA_GUARANTEE_NEW_COST = 250;
 export const YCHA_XR_COUNT = 10;
 export const YCHA_MAX_ENHANCE = 10;
 
+export const YCHA_ENHANCE_SHATTER_LIMITS: Record<YchaTierKey, number | null> = {
+  MR: 1,
+  LR: 2,
+  UR: 3,
+  SSR: 4,
+  SR: 5,
+  R: null,
+  N: null,
+};
+
 export interface YchaEnhanceStepDef {
   fromLevel: number;
   toLevel: number;

@@ -6,6 +6,7 @@ import {
   computeCardPower,
   YCHA_ACHIEVEMENTS,
   YCHA_CARDS,
+  YCHA_ENHANCE_SHATTER_LIMITS,
   YCHA_ENHANCE_STEPS,
   YCHA_MAX_ENHANCE,
   YCHA_MYTHIC_RECIPES,
@@ -27,6 +28,7 @@ export interface YchaCardProgress {
   count: number;
   level?: number;
   failBonus?: number;
+  failCount?: number;
   firstAt: number;
   lastAt: number;
 }
@@ -211,6 +213,7 @@ export const ychaCatalogView = {
   xrCount: YCHA_XR_COUNT,
   maxEnhance: YCHA_MAX_ENHANCE,
   enhanceSteps: YCHA_ENHANCE_STEPS,
+  shatterLimits: YCHA_ENHANCE_SHATTER_LIMITS,
   tierSynthRules: YCHA_TIER_SYNTH_RULES,
   mythicRecipes: YCHA_MYTHIC_RECIPES,
 };

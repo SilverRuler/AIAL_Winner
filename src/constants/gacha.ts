@@ -455,35 +455,97 @@ function generatePusherRandomLayout(count: number): Array<{ pose: { position: [n
   return poses.map((pose, i) => ({ pose, seatIndex: typeSlots[i] ?? i }));
 }
 
+function quatFromTiltAndYaw(tiltZ: number, yaw: number): [number, number, number, number] {
+  const hz = tiltZ / 2;
+  const hy = yaw / 2;
+  const sz = Math.sin(hz), cz = Math.cos(hz);
+  const sy = Math.sin(hy), cy = Math.cos(hy);
+  // qZ(tiltZ) * qY(yaw)
+  return [
+    Number((-sz * sy).toFixed(4)),
+    Number((cz * sy).toFixed(4)),
+    Number((sz * cy).toFixed(4)),
+    Number((cz * cy).toFixed(4)),
+  ];
+}
+
 function generateSeesawRandomLayout(count: number): Array<{ pose: { position: [number, number, number]; quaternion: [number, number, number, number] }; seatIndex: number }> {
   const floorY = Number((PLUSH_FLOOR_Y + 0.105).toFixed(3));
-  // #20 아스카(시소): LAUNCH 발사대에 고정 배치 금지, DROP 존(x < -0.18 && z > -0.05) 회피 + 선반/시소판 회피하여 전체 랜덤 배치
-  const isForbiddenSeesaw = (x: number, z: number): boolean => {
-    if (isInChuteZone(x, z, -0.18, -0.05)) return true; // DROP 존 및 칸막이 벽 회피
-    if (x >= -0.72 && x <= 1.56 && z <= -0.68) return true; // 뒤쪽 쇠추 선반 영역 회피
-    if (x >= -0.52 && x <= 1.72 && z >= -0.30 && z <= 0.98) return true; // 시소판(LAUNCH 포함)·축·범퍼 영역 회피
-    return false;
-  };
-  const pts = scatterFloorCoords({
-    count,
-    xMin: -1.28,
-    xMax: 1.28,
-    zMin: -1.12,
-    zMax: 1.32,
-    minDist: 0.45,
-    isForbidden: isForbiddenSeesaw,
+  const results: Array<{ pose: { position: [number, number, number]; quaternion: [number, number, number, number] }; seatIndex: number }> = [];
+
+  // 1) 최소 1개(1~2개 랜덤)는 LAUNCH PAD 위 랜덤 위치에 고정 배치
+  const launchCount = Math.min(count, Math.random() < 0.55 ? 1 : 2);
+  const launchCoords: Array<[number, number]> = [];
+  if (launchCount === 1) {
+    launchCoords.push([
+      Number((0.84 + Math.random() * 0.62).toFixed(3)),
+      Number((0.16 + Math.random() * 0.40).toFixed(3)),
+    ]);
+  } else {
+    // 2개일 때 X축 분리 또는 Z축 분리 중 무작위 선택으로 겹침 방지
+    if (Math.random() < 0.5) {
+      launchCoords.push(
+        [Number((0.84 + Math.random() * 0.16).toFixed(3)), Number((0.14 + Math.random() * 0.44).toFixed(3))],
+        [Number((1.30 + Math.random() * 0.16).toFixed(3)), Number((0.14 + Math.random() * 0.44).toFixed(3))]
+      );
+    } else {
+      launchCoords.push(
+        [Number((0.86 + Math.random() * 0.56).toFixed(3)), Number((0.08 + Math.random() * 0.10).toFixed(3))],
+        [Number((0.86 + Math.random() * 0.56).toFixed(3)), Number((0.48 + Math.random() * 0.12).toFixed(3))]
+      );
+    }
+  }
+  launchCoords.forEach(([lx, lz]) => {
+    const ly = Number((PLUSH_FLOOR_Y + 0.496 - 0.141 * (lx - 0.66)).toFixed(3));
+    const lyaw = (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.45;
+    results.push({
+      pose: { position: [lx, ly, lz], quaternion: quatFromTiltAndYaw(-0.14, lyaw) },
+      seatIndex: results.length,
+    });
   });
-  return pts.map(([x, z], i) => {
-    // 좁은 가로 통로(전방 스트립 또는 중앙 통로)에서는 X축 방향으로 눕혀 벽/시소판 간섭 방지
-    const inNarrowZBand = (z > 0.96) || (z >= -0.68 && z <= -0.30 && x > -0.72);
-    const yaw = inNarrowZBand
-      ? (Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2) + (Math.random() - 0.5) * 0.42
-      : Math.random() * Math.PI * 2;
-    return {
-      pose: { position: [x, floorY, z], quaternion: quatFromYaw(yaw) },
-      seatIndex: i,
-    };
-  });
+
+  // 2) 나머지 바닥 배치:
+  //  - DROP 존(x < -0.22 && z > -0.04) 배치 X
+  //  - 추가 있는 라인과 DROP+LAUNCH PAD 사이 및 선반 전체(x >= -0.78 && z <= 0.00) 배치 X
+  //  - DROP+LAUNCH PAD 바로 아래 딱 붙은 구간(x >= -0.50 && z >= 0.78 && z < 1.22) 배치 X
+  //  -> 좌상단 넓은 바닥(x: -1.18..-0.92, z: -1.10..-0.06)과 충분히 떨어진 앞쪽 여유 바닥(x: -0.10..1.34, z: 1.28..1.38)에 구간별 겹침 없이 랜덤 분배
+  const remaining = Math.max(0, count - results.length);
+  const backLeftTarget = Math.min(3, Math.max(2, Math.floor(remaining / 2)));
+  const frontTarget = remaining - backLeftTarget;
+
+  if (backLeftTarget > 0) {
+    const zSpan = 1.04 / backLeftTarget; // [-1.10, -0.06]
+    const order = shuffleIndices(Array.from({ length: backLeftTarget }, (_, i) => i));
+    order.forEach((slotIdx) => {
+      const zCenter = -1.10 + (slotIdx + 0.5) * zSpan;
+      const zJit = (Math.random() - 0.5) * Math.max(0.02, zSpan - 0.30);
+      const bz = Number(Math.max(-1.10, Math.min(-0.08, zCenter + zJit)).toFixed(3));
+      const bx = Number((-1.18 + Math.random() * 0.26).toFixed(3));
+      const byaw = (Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2) + (Math.random() - 0.5) * 0.28;
+      results.push({
+        pose: { position: [bx, floorY, bz], quaternion: quatFromYaw(byaw) },
+        seatIndex: results.length,
+      });
+    });
+  }
+
+  if (frontTarget > 0) {
+    const xSpan = 1.44 / frontTarget; // [-0.10, +1.34]
+    const order = shuffleIndices(Array.from({ length: frontTarget }, (_, i) => i));
+    order.forEach((slotIdx) => {
+      const xCenter = -0.10 + (slotIdx + 0.5) * xSpan;
+      const xJit = (Math.random() - 0.5) * Math.max(0.02, xSpan - 0.31);
+      const fx = Number(Math.max(-0.10, Math.min(1.34, xCenter + xJit)).toFixed(3));
+      const fz = Number((1.28 + Math.random() * 0.10).toFixed(3));
+      const fyaw = (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.28;
+      results.push({
+        pose: { position: [fx, floorY, fz], quaternion: quatFromYaw(fyaw) },
+        seatIndex: results.length,
+      });
+    });
+  }
+
+  return results;
 }
 
 function generateMachineRandomPoses(

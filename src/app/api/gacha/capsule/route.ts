@@ -1,20 +1,47 @@
-import { scaleGachaSol } from '@/constants/gacha';
+import {
+  getCapsulePoolInfo,
+  getCapsulePoolStats,
+  getMachineDocId,
+  getMachineLabel,
+  getRarityLabel,
+  getRarityMultiplier,
+  isCapsuleSlot,
+  normalizeMachineIndex,
+  scaleGachaSol,
+} from '@/constants/gacha';
 import { NextRequest, NextResponse } from 'next/server';
 import { newPlayId, saveGameReplay } from '@/lib/gachaReplay';
 import { getDatabase } from '@/lib/mongodb';
-import { GachaWinRecord } from '@/types/gacha';
-import { getMachineDocId, getMachineLabel, isCapsuleSlot, normalizeMachineIndex } from '@/constants/gacha';
-import { getAllMemberTicketBalances, getGachaMachineOps, getTelegramConfig, recordGachaLog } from '@/lib/gachaServer';
+import { GachaBoxItem, GachaWinRecord } from '@/types/gacha';
+import {
+  getAllMemberTicketBalances,
+  getGachaMachineOps,
+  getOrInitMachineState,
+  getTelegramConfig,
+  grantGachaTickets,
+  recordGachaLog,
+  sanitizeMachineForClient,
+} from '@/lib/gachaServer';
 
-// 캡슐토이(#15) 전용 가챠권 소모량별 당첨 확률
-const CAPSULE_WIN_RATES: Record<number, number> = { 1: 10, 2: 25, 3: 40 };
-const CAPSULE_REWARD_AMOUNT = scaleGachaSol(0.005); // 시즌2: 1/10
+// 캡슐토이(#15) 유한 풀 가중치: 가챠권이 많을수록 당첨 캡슐이 뽑힐 가중치 상승
+const CAPSULE_PRIZE_WEIGHTS: Record<number, number> = { 1: 1, 2: 2.5, 3: 4 };
+const CAPSULE_BASE_REWARD_AMOUNT = scaleGachaSol(0.005); // 시즌2: 0.0005 SOL (황금 ×2, 무지개 ×5)
 
-const CAPSULE_PRIZES = [
-  { key: 'zerotwo', name: '제로투', colorTheme: 'rose' as const },
-  { key: 'nami', name: '나미', colorTheme: 'gold' as const },
-  { key: 'yor', name: '요르 포져', colorTheme: 'purple' as const },
-];
+function pickWeightedCapsule(items: GachaBoxItem[], prizeWeight: number): GachaBoxItem {
+  let totalWeight = 0;
+  const weights = items.map((it) => {
+    const info = getCapsulePoolInfo(it);
+    const w = info.isMiss ? 1 : prizeWeight;
+    totalWeight += w;
+    return w;
+  });
+  let r = Math.random() * totalWeight;
+  for (let i = 0; i < items.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return items[i];
+  }
+  return items[items.length - 1];
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -37,6 +64,7 @@ export async function POST(request: NextRequest) {
     }
 
     const now = Date.now();
+    const docId = getMachineDocId(machineIndex);
     const machineLabel = getMachineLabel(machineIndex);
 
     const machineOps = await getGachaMachineOps(db);
@@ -47,7 +75,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 가챠권 원자적 차감 (보유 수량 초과 요청 원천 차단)
+    // 유한 캡슐 풀 확보 (기존 1개 더미 문서면 자동 마이그레이션 포함)
+    const initialState = await getOrInitMachineState(db, machineIndex);
+    const initStats = getCapsulePoolStats(initialState.items || []);
+    if (initStats.prizeCount <= 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          soldOut: true,
+          message: '캡슐통의 당첨 상품이 모두 소진되었습니다! 다음 리필 시간(또는 관리자 리필)을 기다려 주세요.',
+          machine: sanitizeMachineForClient(initialState),
+        },
+        { status: 400 }
+      );
+    }
+
+    // 가챠권 원자적 차감
     const ticketRes = await db.collection('gacha_tickets').findOneAndUpdate(
       { _id: member as any, tickets: { $gte: ticketsUsed } },
       { $inc: { tickets: -ticketsUsed, totalPlayed: 1 }, $set: { updatedAt: now } },
@@ -69,11 +112,79 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 확률 판정 — 당첨이면 3개 캐릭터 캡슐 중 랜덤, 꽝이면 전용 꽝 캡슐
-    const winRate = CAPSULE_WIN_RATES[ticketsUsed] ?? CAPSULE_WIN_RATES[1];
-    const won = Math.random() * 100 < winRate;
-    const missPrize = { key: 'miss', name: '꽝', colorTheme: 'gold' as const };
-    const prize = won ? CAPSULE_PRIZES[Math.floor(Math.random() * CAPSULE_PRIZES.length)] : missPrize;
+    // 남은 캡슐 중 1개를 원자적으로 꺼냄 (동시 요청 시 최대 4회 재시도)
+    const col = db.collection('gacha_machine');
+    const prizeWeight = CAPSULE_PRIZE_WEIGHTS[ticketsUsed] ?? 1;
+    let pickedItem: GachaBoxItem | null = null;
+    let updatedMachineDoc: any = null;
+
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const latestDoc = (await col.findOne({ _id: docId as any })) as any;
+      const currentItems: GachaBoxItem[] = Array.isArray(latestDoc?.items) ? latestDoc.items : [];
+      const curStats = getCapsulePoolStats(currentItems);
+      if (curStats.prizeCount <= 0 || currentItems.length === 0) {
+        await grantGachaTickets(db, member, ticketsUsed);
+        return NextResponse.json(
+          {
+            success: false,
+            soldOut: true,
+            message: '캡슐통의 당첨 상품이 방금 모두 소진되어 가챠권을 돌려드렸습니다!',
+            ticketsByMember: await getAllMemberTicketBalances(db),
+          },
+          { status: 400 }
+        );
+      }
+
+      const candidate = pickWeightedCapsule(currentItems, prizeWeight);
+      const info = getCapsulePoolInfo(candidate);
+      const nextStats = getCapsulePoolStats(currentItems.filter((it) => it.id !== candidate.id));
+      const rarityLabel = info.isMiss ? '' : getRarityLabel(candidate.rarity);
+      const pullSummary = !info.isMiss
+        ? `🎁 [${machineIndex + 1}번] ${member}님 ${rarityLabel ? rarityLabel + ' ' : ''}${info.name} 당첨! (남은 상품 ${nextStats.prizeCount} · 꽝 ${nextStats.missCount})`
+        : `[${machineIndex + 1}번] ${member}님 캡슐토이 꽝 (남은 상품 ${nextStats.prizeCount} · 꽝 ${nextStats.missCount})`;
+
+      const pulled = (await col.findOneAndUpdate(
+        { _id: docId as any, 'items.id': candidate.id },
+        {
+          $pull: { items: { id: candidate.id } } as any,
+          $set: {
+            lastPlayedBy: member,
+            lastPlayedAt: now,
+            lastActionSummary: pullSummary,
+            updatedAt: now,
+          },
+        },
+        { returnDocument: 'after' }
+      )) as any;
+
+      if (pulled) {
+        pickedItem = candidate;
+        updatedMachineDoc = pulled;
+        break;
+      }
+    }
+
+    if (!pickedItem || !updatedMachineDoc) {
+      await grantGachaTickets(db, member, ticketsUsed);
+      return NextResponse.json(
+        { success: false, message: '다른 플레이어와 겹쳤습니다. 가챠권을 복구했으니 다시 시도해 주세요.' },
+        { status: 409 }
+      );
+    }
+
+    const info = getCapsulePoolInfo(pickedItem);
+    const won = !info.isMiss;
+    const rarity = won ? pickedItem.rarity : undefined;
+    const mult = won ? getRarityMultiplier(rarity) : 0;
+    const rewardAmount = won ? Number((CAPSULE_BASE_REWARD_AMOUNT * mult).toFixed(6)) : 0;
+    const rarityLabel = getRarityLabel(rarity);
+    const remainingStats = getCapsulePoolStats(updatedMachineDoc.items || []);
+
+    const winRatePct = Math.round(
+      ((remainingStats.prizeCount + (won ? 1 : 0)) * prizeWeight) /
+        Math.max(1, (remainingStats.prizeCount + (won ? 1 : 0)) * prizeWeight + remainingStats.missCount + (won ? 0 : 1)) *
+        100
+    );
 
     let winRecord: GachaWinRecord | null = null;
     if (won) {
@@ -84,11 +195,12 @@ export async function POST(request: NextRequest) {
       winRecord = {
         id: `gwin_${now}_${Math.random().toString(36).substring(2, 7)}`,
         member,
-        boxId: `capsule_${now}`,
-        boxLabel: `${prize.name} 캡슐토이 당첨 (#15)`,
-        colorTheme: prize.colorTheme,
+        boxId: pickedItem.id,
+        boxLabel: rarityLabel ? `${rarityLabel} ${info.name} 캡슐토이 당첨 (#15)` : `${info.name} 캡슐토이 당첨 (#15)`,
+        colorTheme: info.colorTheme,
         rewardType: 'SOL',
-        rewardAmount: CAPSULE_REWARD_AMOUNT,
+        rewardAmount,
+        ...(rarity ? { rarity } : {}),
         unboxed: true,
         claimStatus: 'unclaimed',
         notified: false,
@@ -98,24 +210,43 @@ export async function POST(request: NextRequest) {
     }
 
     const actionSummary = won
-      ? `🎁 [${machineIndex + 1}번 가챠판] ${member}님이 캡슐토이에서 ${prize.name} 당첨! (가챠권 ${ticketsUsed}장 사용, ${winRate}% 확률)`
-      : `[${machineIndex + 1}번 가챠판] ${member}님이 캡슐토이 도전 - 꽝 (가챠권 ${ticketsUsed}장 사용, ${winRate}% 확률)`;
+      ? `🎁 [${machineIndex + 1}번 가챠판] ${member}님이 캡슐토이에서 ${rarityLabel ? rarityLabel + ' ' : ''}${info.name} 당첨! (+${rewardAmount} SOL · 남은 상품 ${remainingStats.prizeCount} / 꽝 ${remainingStats.missCount})`
+      : `[${machineIndex + 1}번 가챠판] ${member}님이 캡슐토이 도전 - 꽝 소진 (남은 상품 ${remainingStats.prizeCount} / 꽝 ${remainingStats.missCount})`;
 
     await recordGachaLog(db, {
       type: 'capsule',
       member,
       message: actionSummary,
-      meta: { machineIndex, machineLabel, ticketsUsed, winRate, won, prizeKey: prize.key },
+      meta: {
+        machineIndex,
+        machineLabel,
+        ticketsUsed,
+        winRate: winRatePct,
+        won,
+        prizeKey: info.key,
+        rarity: rarity || null,
+        pickedId: pickedItem.id,
+        remainingPrizeCount: remainingStats.prizeCount,
+        remainingMissCount: remainingStats.missCount,
+      },
       createdAt: now,
     });
-    // 🎬 리플레이 (12-05): 같은 캡슐이 나오는 연출 재생
+
     saveGameReplay(db, {
       id: winRecord?.id || newPlayId(now),
       game: 'capsule',
       won,
       member,
-      boxLabel: won ? `${prize.name} 캡슐토이 당첨` : '캡슐토이 꽝',
-      data: { ticketsUsed, winRate, won, prizeKey: prize.key, rewardAmount: won ? CAPSULE_REWARD_AMOUNT : 0 },
+      boxLabel: won ? `${rarityLabel ? rarityLabel + ' ' : ''}${info.name} 캡슐토이 당첨` : '캡슐토이 꽝',
+      data: {
+        ticketsUsed,
+        winRate: winRatePct,
+        won,
+        prizeKey: info.key,
+        rarity: rarity || null,
+        pickedId: pickedItem.id,
+        rewardAmount,
+      },
       now,
       machineIndex,
       winIds: winRecord ? [winRecord.id] : [],
@@ -129,22 +260,18 @@ export async function POST(request: NextRequest) {
           `🎉 <b>[AIAL Winner] 캡슐토이 당첨 알림!</b>\n` +
           `━━━━━━━━━━━━━━━━━━\n` +
           `👤 <b>당첨 멤버:</b> <b>${member}</b>\n` +
-          `🎁 <b>획득 상품:</b> ${prize.name} 캡슐 (${CAPSULE_REWARD_AMOUNT} SOL)\n` +
-          `🎟️ <b>사용 가챠권:</b> ${ticketsUsed}장 (확률 ${winRate}%)\n` +
+          `🎁 <b>획득 상품:</b> ${rarityLabel ? rarityLabel + ' ' : ''}${info.name} 캡슐 (${rewardAmount} SOL)\n` +
+          `🎟️ <b>사용 가챠권:</b> ${ticketsUsed}장 (당시 확률 ${winRatePct}%)\n` +
+          `📦 <b>남은 캡슐:</b> 당첨 ${remainingStats.prizeCount}개 · 꽝 ${remainingStats.missCount}개\n` +
           `⏰ <b>당첨 일시:</b> ${kstDate} (KST)\n` +
           `━━━━━━━━━━━━━━━━━━`;
-        const teleResp = await fetch(`https://api.telegram.org/bot${teleToken}/sendMessage`, {
+        await fetch(`https://api.telegram.org/bot${teleToken}/sendMessage`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ chat_id: teleChatId, text: telegramText, parse_mode: 'HTML' }),
           signal: AbortSignal.timeout(5000),
-        });
-        if (!teleResp.ok) {
-          console.warn('Telegram capsule win alert failed:', await teleResp.text());
-        }
-      } catch (teleErr) {
-        console.error('Telegram capsule win alert error:', teleErr);
-      }
+        }).catch(() => {});
+      } catch {}
     }
 
     const ticketsByMember = await getAllMemberTicketBalances(db);
@@ -152,10 +279,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       won,
-      capsule: { key: prize.key, name: prize.name },
-      rewardAmount: won ? CAPSULE_REWARD_AMOUNT : 0,
+      capsule: {
+        id: pickedItem.id,
+        key: info.key,
+        name: info.name,
+        rarity: rarity || null,
+      },
+      rewardAmount,
       winRecord,
       ticketsByMember,
+      machine: sanitizeMachineForClient(updatedMachineDoc),
+      remaining: remainingStats,
     });
   } catch (error: any) {
     console.error('Failed to process capsule gacha:', error);

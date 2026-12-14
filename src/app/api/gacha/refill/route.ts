@@ -7,6 +7,7 @@ import {
   getMachineDocId,
   getMachineLabel,
   getMachineFullItemCount,
+  isCapsuleSlot,
   normalizeMachineIndex,
 } from '@/constants/gacha';
 import {
@@ -57,7 +58,12 @@ export async function POST(request: NextRequest) {
       const existing = (await col.findOne({ _id: docId as any })) as any;
       const existingCount = Array.isArray(existing?.items) ? existing.items.length : 0;
       const targetFullCount = getMachineFullItemCount(idx);
+      const emptyCapsulePrizes =
+        isCapsuleSlot(idx) &&
+        Array.isArray(existing?.items) &&
+        !existing.items.some((it: any) => !String(it?.label || "").includes("꽝"));
       const hasUsedProps =
+        emptyCapsulePrizes ||
         (idx === 19 && Array.isArray(existing?.seesawUsedWeights) && existing.seesawUsedWeights.length > 0) ||
         (idx === 20 && Array.isArray(existing?.clearedMagnetBalls) && existing.clearedMagnetBalls.length > 0);
       if (existingCount >= targetFullCount && !hasUsedProps) continue;

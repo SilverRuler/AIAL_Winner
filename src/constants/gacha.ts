@@ -193,9 +193,9 @@ export function getItemDimensions(slotIndex: number, seatIndex: number = 0): { w
 }
 
 // #14 포켓몬(밀판) 스테이지 상수
-export const PUSHER_DECK_COUNT = 8;
+export const PUSHER_DECK_COUNT = 5;
 export const PUSHER_PIT_COUNT = 20;
-export const PUSHER_TOTAL_COUNT = PUSHER_DECK_COUNT + PUSHER_PIT_COUNT; // 28개 캡슐
+export const PUSHER_TOTAL_COUNT = PUSHER_DECK_COUNT + PUSHER_PIT_COUNT; // 25개 캡슐
 export const PUSHER_CAPSULE_RADIUS = 0.165;
 export const PUSHER_CAPSULE_HEIGHT = 0.28;
 export const PUSHER_DECK_Y = 0.36;           // 밀판 하단 고정 선반 윗면 Y
@@ -233,7 +233,60 @@ export function getPokemonCapsuleInfo(seatIndex: number, label?: string) {
 export const SEESAW_PRIZE_COUNT = 8; // LAUNCH 3개 + 주변 바닥 산개 5개
 export const MAGNET_PRIZE_COUNT = 5;
 
+// #15 캡슐토이: 투명 드럼 내부 실제 유한 풀 (당첨 3 + 꽝 15 = 18개)
+export const CAPSULE_POOL_PRIZES = [
+  { key: 'zerotwo', name: '제로투', colorTheme: 'rose' as GachaColorTheme, imgSrc: '/assets/capsule_zerotwo.png', ring: '#fb7185' },
+  { key: 'nami', name: '나미', colorTheme: 'gold' as GachaColorTheme, imgSrc: '/assets/capsule_nami.png', ring: '#f59e0b' },
+  { key: 'yor', name: '요르 포져', colorTheme: 'purple' as GachaColorTheme, imgSrc: '/assets/capsule_yor.png', ring: '#8b5cf6' },
+] as const;
+export const CAPSULE_POOL_MISS_COUNT = 15;
+export const CAPSULE_POOL_TOTAL = CAPSULE_POOL_PRIZES.length + CAPSULE_POOL_MISS_COUNT; // 18개
+
+export function getCapsulePoolInfo(item: Pick<GachaBoxItem, 'label' | 'seatIndex'>): {
+  key: string;
+  name: string;
+  isMiss: boolean;
+  ring: string;
+  imgSrc?: string;
+  colorTheme: GachaColorTheme;
+} {
+  const lbl = String(item.label || '');
+  if (!lbl || lbl.includes('꽝')) {
+    return { key: 'miss', name: '꽝', isMiss: true, ring: '#64748b', colorTheme: 'gold' };
+  }
+  const byName = CAPSULE_POOL_PRIZES.find((p) => lbl.includes(p.name));
+  if (byName) return { ...byName, isMiss: false };
+  const idx = Math.abs(Math.floor(item.seatIndex || 0));
+  if (idx < CAPSULE_POOL_PRIZES.length) return { ...CAPSULE_POOL_PRIZES[idx], isMiss: false };
+  return { key: 'miss', name: '꽝', isMiss: true, ring: '#64748b', colorTheme: 'gold' };
+}
+
+export function getCapsulePoolStats(items: ReadonlyArray<GachaBoxItem>) {
+  let prizeCount = 0;
+  let missCount = 0;
+  let goldCount = 0;
+  let rainbowCount = 0;
+  for (const it of items) {
+    const info = getCapsulePoolInfo(it);
+    if (info.isMiss) {
+      missCount++;
+    } else {
+      prizeCount++;
+      if (it.rarity === 'gold') goldCount++;
+      else if (it.rarity === 'rainbow') rainbowCount++;
+    }
+  }
+  return {
+    total: items.length,
+    prizeCount,
+    missCount,
+    goldCount,
+    rainbowCount,
+  };
+}
+
 export function getMachineFullItemCount(slotIndex: number): number {
+  if (isCapsuleSlot(slotIndex)) return CAPSULE_POOL_TOTAL;
   if (isPusherSlot(slotIndex)) return PUSHER_TOTAL_COUNT;
   if (isBigCraneSlot(slotIndex)) return BIG_CRANE_COUNT;
   if (isSeesawSlot(slotIndex)) return SEESAW_PRIZE_COUNT;
@@ -422,11 +475,11 @@ function generatePusherRandomLayout(count: number): Array<{ pose: { position: [n
 
   const deckPts = scatterFloorCoords({
     count: deckCount,
-    xMin: -1.50,
-    xMax: -0.70,
-    zMin: -0.45,
-    zMax: 0.28,
-    minDist: 0.35,
+    xMin: -1.46,
+    xMax: -0.74,
+    zMin: -0.34,
+    zMax: 0.20,
+    minDist: 0.37,
   });
   const pitBasePts = scatterFloorCoords({
     count: pitBaseCount,
@@ -639,6 +692,22 @@ function generateMachineRandomPoses(
       const gy = Number((PLUSH_FLOOR_Y + g.h / 2 + 0.02).toFixed(3));
       return {
         pose: { position: [gx, gy, gz], quaternion: quatFromYaw(Math.random() * Math.PI * 2) },
+        seatIndex: seatIdx,
+      };
+    });
+  }
+  if (isCapsuleSlot(safeSlot)) {
+    const seats = existingSeatIndices && existingSeatIndices.length === count
+      ? [...existingSeatIndices]
+      : shuffleIndices(Array.from({ length: count }, (_, i) => i));
+    return seats.map((seatIdx, i) => {
+      const ang = (i * 2.39996) + (Math.random() - 0.5) * 0.4;
+      const rad = 0.14 + Math.sqrt((i + 0.5) / Math.max(1, count)) * 0.34;
+      const px = Number((Math.cos(ang) * rad).toFixed(3));
+      const pz = Number((Math.sin(ang) * rad).toFixed(3));
+      const py = Number((1.12 + (i % 3) * 0.22 + Math.random() * 0.12).toFixed(3));
+      return {
+        pose: { position: [px, py, pz], quaternion: quatFromYaw(Math.random() * Math.PI * 2) },
         seatIndex: seatIdx,
       };
     });
@@ -1038,7 +1107,11 @@ export function createBoxForSlot(
   const isPlush = isPlushSlot(safeSlot);
   const isPusher = isPusherSlot(safeSlot);
   const poke = isPusher ? getPokemonCapsuleInfo(seatIndex) : null;
-  const charLabel = isPusher && poke
+  const charLabel = isCapsuleSlot(safeSlot)
+    ? seatIndex < CAPSULE_POOL_PRIZES.length
+      ? `${CAPSULE_POOL_PRIZES[seatIndex].name} 캡슐 #15`
+      : '꽝 캡슐 #15'
+    : isPusher && poke
     ? `${poke.name} 캡슐 #14`
     : isTurntableSlot(safeSlot)
     ? `${TURNTABLE_SKIN_NAMES[TURNTABLE_SKIN_SLOTS.indexOf(getTurntableSkinSlot(seatIndex) as any)] || '랜덤'} 인형 · 회전판 #16`
@@ -1083,7 +1156,9 @@ export function isBoxAtInitialPose(
 
 export function createSingleMachineItems(machineIndex: number, nowTs = Date.now()): GachaBoxItem[] {
   const safeSlot = normalizeMachineIndex(machineIndex, 0);
-  const cnt = isPusherSlot(safeSlot)
+  const cnt = isCapsuleSlot(safeSlot)
+    ? CAPSULE_POOL_TOTAL
+    : isPusherSlot(safeSlot)
     ? PUSHER_TOTAL_COUNT
     : isBigCraneSlot(safeSlot)
       ? BIG_CRANE_COUNT
@@ -1095,15 +1170,21 @@ export function createSingleMachineItems(machineIndex: number, nowTs = Date.now(
             ? PLUSH_MOUND_COUNT
             : 1;
   const generated = generateMachineRandomPoses(safeSlot, cnt);
-  return applyMachineRarity(generated.map(({ pose, seatIndex }, i) => {
+  const built = generated.map(({ pose, seatIndex }, i) => {
     const item = createBoxForSlot(safeSlot, nowTs + i, seatIndex);
-    return {
+    const nextItem: GachaBoxItem = {
       ...item,
       position: pose.position,
       quaternion: pose.quaternion,
       isInitialState: true,
     };
-  }));
+    if (isCapsuleSlot(safeSlot) && !getCapsulePoolInfo(nextItem).isMiss) {
+      const r = rollMachineRarity();
+      if (r) nextItem.rarity = r;
+    }
+    return nextItem;
+  });
+  return isCapsuleSlot(safeSlot) ? built : applyMachineRarity(built);
 }
 
 export function createInitialGachaBoxes(): GachaBoxItem[] {

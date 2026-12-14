@@ -17,6 +17,7 @@ import {
   getMachineDocId,
   getMachineLabel,
   getRestingBoxPosition,
+  isCapsuleSlot,
   normalizeMachineIndex,
   sanitizeBoxForClient,
 } from '@/constants/gacha';
@@ -677,7 +678,12 @@ export async function getOrInitMachineState(
   const now = Date.now();
   const latestCp = getLatestScheduledCheckpoint(now);
 
-  if (!existing || !Array.isArray(existing.items)) {
+  const isLegacyCapsulePlaceholder =
+    isCapsuleSlot(machineIndex) &&
+    Array.isArray(existing?.items) &&
+    existing.items.length === 1 &&
+    !/제로투|나미|요르|꽝/.test(String(existing.items[0]?.label || ""));
+  if (!existing || !Array.isArray(existing.items) || isLegacyCapsulePlaceholder) {
     const initial: GachaMachineState = {
       id: docId,
       machineIndex,

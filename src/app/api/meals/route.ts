@@ -76,6 +76,69 @@ function attachDeviceCookie(response: NextResponse, request: NextRequest, device
  * 신규 등록(POST)과 사진 수정(PATCH)이 완전히 동일한 규칙을 쓰도록 공용 helper로 분리.
  * @returns 문제가 있으면 에러 메시지, 통과하면 null
  */
+function isDesktopClientIdentity(identity: RequestIdentity): boolean {
+  const ua = identity.userAgent || '';
+  const plat = (identity.uaPlatform || '').toLowerCase();
+  if (/iphone|ipad|ipod|android|mobile|kakaotalk/i.test(ua) || identity.uaMobile === '?1') {
+    return false;
+  }
+  if (identity.uaMobile === '?0') return true;
+  if (/windows|win32|win64|macintosh|mac os x|x11|linux x86_64|cros/i.test(ua)) return true;
+  if (plat.includes('windows') || plat.includes('mac') || plat.includes('linux') || plat.includes('chrome os')) {
+    return true;
+  }
+  return false;
+}
+
+function getDimensionsFromDataUrl(dataUrl: string): { width: number; height: number } | null {
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx < 0) return null;
+    const buf = Buffer.from(dataUrl.slice(commaIdx + 1), 'base64');
+    // PNG IHDR
+    if (buf.length >= 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+      return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+    }
+    // JPEG SOF0 / SOF2
+    if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+      let i = 2;
+      while (i + 9 < buf.length && buf[i] === 0xff) {
+        const marker = buf[i + 1];
+        if (marker === 0xda || marker === 0xd9) break;
+        if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+          const height = buf.readUInt16BE(i + 5);
+          const width = buf.readUInt16BE(i + 7);
+          return { width, height };
+        }
+        if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd8)) {
+          i += 2;
+          continue;
+        }
+        const segLen = buf.readUInt16BE(i + 2);
+        if (segLen < 2) break;
+        i += 2 + segLen;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function validateUploadedImageDimensions(dataUrl: string): string | null {
+  const dims = getDimensionsFromDataUrl(dataUrl);
+  if (!dims || dims.width <= 0 || dims.height <= 0) return null;
+  const maxDim = Math.max(dims.width, dims.height);
+  const minDim = Math.min(dims.width, dims.height);
+  if (maxDim / minDim >= 2.08) {
+    return '스마트폰 화면 캡처(스크린샷) 비율의 이미지는 등록할 수 없습니다.';
+  }
+  if (maxDim < 1080) {
+    return `웹 다운로드·저해상도 이미지(${dims.width}×${dims.height})는 등록할 수 없습니다. 스마트폰 카메라로 촬영한 고해상도 원본을 올려주세요.`;
+  }
+  return null;
+}
+
 function validateExifAgainstSlot(
   exifTakenAt: unknown,
   mealDate: string,
@@ -287,9 +350,29 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 카메라 원본 촬영 일시(EXIF) 및 타임대 일치 서버 레벨 이중 검증 (사진이 첨부된 일반 등록 시 적용)
-    // 사내 MDM 등으로 사진 없이 글만 올리는 경우(noPhotoMode) 및 관리자(isAdmin)는 EXIF 검증 생략
+    // 클라이언트 IP, User-Agent 및 기기 식별 쿠키 추출 (몽고디비 내부 기록용, UI 비공개)
+    const identity = extractRequestIdentity(request);
+
+    // PC/macOS 차단, 이미지 해상도/비율 검사, 카메라 원본 촬영 일시(EXIF) 서버 레벨 이중 검증 (관리자·사진미첨부 제외)
     if (!isAdmin && !noPhotoMode) {
+      if (isDesktopClientIdentity(identity)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              'PC/macOS 데스크톱 브라우저에서는 식사 사진을 직접 등록할 수 없습니다. 스마트폰(모바일)으로 등록해주세요.',
+          },
+          { status: 400 }
+        );
+      }
+      for (const rawU of rawImageUrls) {
+        if (rawU.startsWith('data:image/')) {
+          const dimErr = validateUploadedImageDimensions(rawU);
+          if (dimErr) {
+            return NextResponse.json({ success: false, message: dimErr }, { status: 400 });
+          }
+        }
+      }
       const exifError = validateExifAgainstSlot(exifTakenAt, mealDate, targetSlot);
       if (exifError) {
         return NextResponse.json({ success: false, message: exifError }, { status: 400 });
@@ -305,9 +388,6 @@ export async function POST(request: NextRequest) {
           )
         );
     const finalImageUrl = noPhotoMode ? '/mdm.jpg' : uploadedImageUrls[0];
-
-    // 클라이언트 IP, User-Agent 및 기기 식별 쿠키 추출 (몽고디비 내부 기록용, UI 비공개)
-    const identity = extractRequestIdentity(request);
     const authorDeviceId = identity.deviceId || crypto.randomUUID();
     const shouldSetDeviceCookie = !identity.deviceId;
 
@@ -567,6 +647,20 @@ export async function PATCH(request: NextRequest) {
       const effSlot = String(updateFields.slot ?? targetMeal?.slot ?? '점심');
 
       if (!isAdmin) {
+        if (isDesktopClientIdentity(identity)) {
+          return NextResponse.json(
+            {
+              success: false,
+              message:
+                'PC/macOS 데스크톱 브라우저에서는 식사 사진을 교체할 수 없습니다. 스마트폰(모바일)으로 진행해주세요.',
+            },
+            { status: 400 }
+          );
+        }
+        const dimErr = validateUploadedImageDimensions(rawNewImage);
+        if (dimErr) {
+          return NextResponse.json({ success: false, message: dimErr }, { status: 400 });
+        }
         const exifError = validateExifAgainstSlot(exifTakenAt, effDate, effSlot);
         if (exifError) {
           return NextResponse.json({ success: false, message: exifError }, { status: 400 });

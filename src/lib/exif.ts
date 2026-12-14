@@ -170,6 +170,16 @@ async function getImageDimensions(file: File): Promise<{ width: number; height: 
  * 3) 스마트폰 기본 카메라 원본 사진의 하드웨어 태그 및 촬영 일자(오늘) / 타임대(아침/점심/저녁) 허용 범위를 정밀 검증합니다.
  * (관리자 로그인 시에만 해당 제약을 우회하여 모든 사진을 등록할 수 있습니다.)
  */
+function isMobileClientBrowser(): boolean {
+  if (typeof navigator === 'undefined') return true;
+  const ua = navigator.userAgent || '';
+  if (/iphone|ipad|ipod|android|mobile|kakaotalk/i.test(ua)) return true;
+  if (typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1 && /mac/i.test(ua)) {
+    return true; // iPadOS Safari desktop UA
+  }
+  return false;
+}
+
 export async function validateMealImageExif(
   file: File,
   targetDate: string,
@@ -177,6 +187,16 @@ export async function validateMealImageExif(
   isDirectCamera?: boolean
 ): Promise<ExifValidationResult> {
   const fileName = file.name || '';
+
+  // 0. PC / macOS 데스크톱 브라우저 업로드 차단 (모바일 직접 촬영/등록만 허용, 관리자는 우회 가능)
+  if (!isMobileClientBrowser()) {
+    return {
+      hasExif: false,
+      isValid: false,
+      errorMessage:
+        'PC/macOS 데스크톱 환경에서는 식사 사진을 직접 등록할 수 없습니다. 스마트폰(모바일)에서 등록해주세요.',
+    };
+  }
 
   // 1. 파일명 기반 스크린샷 1차 차단
   if (fileName && SCREENSHOT_FILENAME_REGEX.test(fileName)) {
@@ -200,6 +220,14 @@ export async function validateMealImageExif(
           isValid: false,
           isScreenshot: true,
           errorMessage: '스마트폰 화면 캡처(스크린샷) 비율의 사진입니다. 카메라로 직접 촬영한 원본을 올려주세요.',
+        };
+      }
+      // 웹 다운로드·상품 썸네일·크롭 이미지 차단 (최소 긴 변 1080px 미만)
+      if (Math.max(dims.width, dims.height) < 1080) {
+        return {
+          hasExif: false,
+          isValid: false,
+          errorMessage: `저해상도·웹 다운로드 이미지(${dims.width}×${dims.height})는 등록할 수 없습니다. 스마트폰 카메라로 직접 촬영한 고해상도 원본을 올려주세요.`,
         };
       }
     }
@@ -255,8 +283,8 @@ export async function validateMealImageExif(
       };
     }
 
-    // 파일명에서 타임스탬프를 파싱하지 못한 카카오톡 파일인 경우 file.lastModified 보조 확인
-    if (file.lastModified) {
+    // 파일명에서 타임스탬프를 파싱하지 못한 카카오톡 파일인 경우: 모바일에서 최근 2시간 내 저장분만 제한 허용
+    if (file.lastModified && Math.abs(Date.now() - file.lastModified) <= 2 * 60 * 60 * 1000) {
       const lastModDate = new Date(file.lastModified);
       const kstFormatter = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Seoul',

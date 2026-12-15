@@ -465,7 +465,7 @@ export const NewMealModal: React.FC<NewMealModalProps> = ({
       return;
     }
 
-    if (activeSubmittedMembers.includes(selectedMember)) {
+    if (!checkAdmin && activeSubmittedMembers.includes(selectedMember)) {
       setErrorMsg(`${selectedMember}님은 이미 이번 ${slot}에 식사 사진을 등록하셨습니다. (각 타임당 1인 1회 제한)`);
       return;
     }

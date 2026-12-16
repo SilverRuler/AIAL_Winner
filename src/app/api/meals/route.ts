@@ -474,35 +474,7 @@ export async function POST(request: NextRequest) {
     // 클라이언트 IP, User-Agent 및 기기 식별 쿠키 추출 (몽고디비 내부 기록용, UI 비공개)
     const identity = extractRequestIdentity(request);
 
-    // PC/macOS 차단, 이미지 해상도/비율 검사, 카메라 원본 촬영 일시(EXIF) 서버 레벨 이중 검증 (관리자·사진미첨부 제외)
-    if (!isAdmin && !noPhotoMode) {
-      if (isDesktopClientIdentity(identity)) {
-        return NextResponse.json(
-          {
-            success: false,
-            message:
-              'PC/macOS 데스크톱 브라우저에서는 식사 사진을 직접 등록할 수 없습니다. 스마트폰(모바일)으로 등록해주세요.',
-          },
-          { status: 400 }
-        );
-      }
-      for (const rawU of rawImageUrls) {
-        if (rawU.startsWith('data:image/')) {
-          const dimErr = validateUploadedImageDimensions(rawU);
-          if (dimErr) {
-            return NextResponse.json({ success: false, message: dimErr }, { status: 400 });
-          }
-        }
-      }
-      const auditErr = await verifyExifAuditOnServer(exifAudit, mealDate, targetSlot);
-      if (auditErr) {
-        return NextResponse.json({ success: false, message: auditErr }, { status: 400 });
-      }
-      const exifError = validateExifAgainstSlot(exifTakenAt, mealDate, targetSlot);
-      if (exifError) {
-        return NextResponse.json({ success: false, message: exifError }, { status: 400 });
-      }
-    }
+    // 사진 업로드 EXIF/PC/해상도 제한 해제 (누구나 갤러리·모바일·PC에서 자유롭게 업로드)
 
     // oci2 이미지 스토리지 연동 (/root/AIAL_Winner/related/meal-battle/winner_aial/YYYY-MM-DD/) — 최대 2장, 사진 미첨부(MDM) 시 /mdm.jpg 기본 적용
     const uploadedImageUrls = noPhotoMode
@@ -771,30 +743,7 @@ export async function PATCH(request: NextRequest) {
       const effDate = String(targetMeal?.date || '');
       const effSlot = String(updateFields.slot ?? targetMeal?.slot ?? '점심');
 
-      if (!isAdmin) {
-        if (isDesktopClientIdentity(identity)) {
-          return NextResponse.json(
-            {
-              success: false,
-              message:
-                'PC/macOS 데스크톱 브라우저에서는 식사 사진을 교체할 수 없습니다. 스마트폰(모바일)으로 진행해주세요.',
-            },
-            { status: 400 }
-          );
-        }
-        const dimErr = validateUploadedImageDimensions(rawNewImage);
-        if (dimErr) {
-          return NextResponse.json({ success: false, message: dimErr }, { status: 400 });
-        }
-        const auditErr = await verifyExifAuditOnServer(exifAudit, effDate, effSlot);
-        if (auditErr) {
-          return NextResponse.json({ success: false, message: auditErr }, { status: 400 });
-        }
-        const exifError = validateExifAgainstSlot(exifTakenAt, effDate, effSlot);
-        if (exifError) {
-          return NextResponse.json({ success: false, message: exifError }, { status: 400 });
-        }
-      }
+      // 사진 수정 시에도 EXIF/PC/해상도 제한 없이 교체 허용
 
       // 기존 파일을 덮지 않도록 수정 시각을 접미사로 붙여 새 파일로 저장
       const uploadedUrl = await uploadImageToStorage(rawNewImage, effDate, `${id}_edit_${Date.now()}`);

@@ -173,7 +173,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 한 번의 크레인에서 인정하는 최대 당첨 수 (실제 기록: 인형 산 #14 최대 6개, 그 외 최대 2개)
-    const maxWinsPerShot = machineIndex === 13 ? 6 : 2;
+    const maxWinsPerShot = machineIndex === 19 ? 8 : machineIndex === 13 ? 6 : 2;
     if (wonBoxes.length > maxWinsPerShot) {
       console.warn(`[gacha finish] ${member} #${machineIndex + 1} 당첨 ${wonBoxes.length}개 신고 → ${maxWinsPerShot}개만 인정`);
       const overflow = wonBoxes.splice(maxWinsPerShot);

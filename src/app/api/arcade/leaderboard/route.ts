@@ -35,13 +35,21 @@ export async function GET(request: NextRequest) {
     db.collection('mock_portfolios').find(isPersistent ? { seasonId: 'persistent', weekId: kstWeekId(now) } : { seasonId: kstWeekId(now) }, { projection: { member: 1, lastValue: 1, lastPct: 1, alCash: 1, tradeCount: 1, weekTradeCount: 1 } }).toArray(),
   ]);
   const names = MEMBERS.map((m) => m.name);
-  const rank = (val: (n: string) => number | null, fmt: (v: number) => string) =>
-    names
+  const rank = (val: (n: string) => number | null, fmt: (v: number) => string) => {
+    const sorted = names
       .map((n) => ({ member: n, v: val(n) }))
       .filter((r): r is { member: string; v: number } => r.v !== null && r.v > 0)
-      .sort((a, b) => b.v - a.v)
+      .sort((a, b) => b.v - a.v || a.member.localeCompare(b.member, 'ko'))
       .slice(0, 12)
-      .map((r) => ({ member: r.member, value: r.v, text: fmt(r.v) }));
+      .map((r) => ({ member: r.member, value: r.v, text: fmt(r.v), rank: 1, tied: false }));
+    for (let i = 0; i < sorted.length; i++) {
+      sorted[i].rank = i > 0 && sorted[i].value === sorted[i - 1].value ? sorted[i - 1].rank : i + 1;
+    }
+    const counts = new Map<number, number>();
+    for (const r of sorted) counts.set(r.rank, (counts.get(r.rank) || 0) + 1);
+    for (const r of sorted) r.tied = (counts.get(r.rank) || 0) > 1;
+    return sorted;
+  };
 
   const mealWins = (n: string) => meals.filter((m: any) => m.member === n && m.isWinner).length;
   const avgScore = (n: string) => {

@@ -327,9 +327,21 @@ export async function unlockedAchievementIds(db: Db, member: string): Promise<Se
   return new Set(ACHIEVEMENTS.filter((a) => { const [c, gl] = a.goal(stats); return c >= gl; }).map((a) => a.id));
 }
 
+type CollectionRankRow = {
+  member: string;
+  count: number;
+  goldKinds: number;
+  rainbowKinds: number;
+  score: number;
+  total: number;
+  pct: number;
+  rank: number;
+  tied: boolean;
+};
+
 const g = globalThis as unknown as {
   __aialTitleCache?: { at: number; titles: Record<string, string> };
-  __aialCollectionRankCache?: { at: number; ranking: Array<{ member: string; count: number; total: number; pct: number }> };
+  __aialCollectionRankCache?: { at: number; ranking: CollectionRankRow[] };
 };
 
 async function getCollectionRanking(db: Db, totalKinds: number) {
@@ -338,29 +350,62 @@ async function getCollectionRanking(db: Db, totalKinds: number) {
   }
   const allWins = await db
     .collection('gacha_wins')
-    .find({}, { projection: { _id: 0, member: 1, boxId: 1, boxLabel: 1 } })
+    .find({}, { projection: { _id: 0, member: 1, boxId: 1, boxLabel: 1, rarity: 1 } })
     .toArray();
-  const byMem = new Map<string, Set<string>>();
+  const byMem = new Map<string, { kinds: Set<string>; gold: Set<string>; rainbow: Set<string> }>();
   for (const w of allWins as any[]) {
     const m = String(w.member || '');
     if (!m) continue;
     const k = winKey(w);
     if (!k) continue;
-    let set = byMem.get(m);
-    if (!set) {
-      set = new Set<string>();
-      byMem.set(m, set);
+    let rec = byMem.get(m);
+    if (!rec) {
+      rec = { kinds: new Set<string>(), gold: new Set<string>(), rainbow: new Set<string>() };
+      byMem.set(m, rec);
     }
-    set.add(k);
+    rec.kinds.add(k);
+    if (w.rarity === 'gold') rec.gold.add(k);
+    if (w.rarity === 'rainbow') rec.rainbow.add(k);
   }
-  const ranking = [...byMem.entries()]
-    .map(([member, set]) => ({
-      member,
-      count: set.size,
-      total: totalKinds,
-      pct: Math.round((set.size / Math.max(1, totalKinds)) * 100),
-    }))
-    .sort((a, b) => b.count - a.count || a.member.localeCompare(b.member, 'ko'));
+  const sorted = [...byMem.entries()]
+    .map(([member, rec]) => {
+      const count = rec.kinds.size;
+      const goldKinds = rec.gold.size;
+      const rainbowKinds = rec.rainbow.size;
+      // 기본 칸 1점 + 황금작 +1점 + 무지개작 +2점 가중치
+      const score = count + goldKinds + rainbowKinds * 2;
+      return {
+        member,
+        count,
+        goldKinds,
+        rainbowKinds,
+        score,
+        total: totalKinds,
+        pct: Math.round((count / Math.max(1, totalKinds)) * 100),
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        b.count - a.count ||
+        b.rainbowKinds - a.rainbowKinds ||
+        b.goldKinds - a.goldKinds ||
+        a.member.localeCompare(b.member, 'ko')
+    );
+
+  // 동일 점수 공동 순위 계산 (1, 1, 3...)
+  const ranking: CollectionRankRow[] = sorted.map((row) => ({ ...row, rank: 1, tied: false }));
+  for (let i = 0; i < ranking.length; i++) {
+    if (i > 0 && ranking[i].score === ranking[i - 1].score) {
+      ranking[i].rank = ranking[i - 1].rank;
+    } else {
+      ranking[i].rank = i + 1;
+    }
+  }
+  const rankCounts = new Map<number, number>();
+  for (const row of ranking) rankCounts.set(row.rank, (rankCounts.get(row.rank) || 0) + 1);
+  for (const row of ranking) row.tied = (rankCounts.get(row.rank) || 0) > 1;
+
   g.__aialCollectionRankCache = { at: Date.now(), ranking };
   return ranking;
 }
